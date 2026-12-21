@@ -237,5 +237,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(vc.digest(json.loads(frozen)), hashlib.sha256(json.dumps(json.loads(frozen), ensure_ascii=False, sort_keys=True).encode()).hexdigest())
 
 
+class TranscriptionDeviceTests(unittest.TestCase):
+    def test_missing_gpu_libraries_mean_cpu(self):
+        import ctypes
+        from console import asr
+        with patch.object(ctypes, "CDLL", side_effect=OSError("cublas64_12.dll")):
+            self.assertEqual(asr._device(), "cpu")
+        with patch.object(ctypes, "CDLL"):
+            self.assertEqual(asr._device(), "auto")
+
+
 if __name__ == "__main__":
     unittest.main()

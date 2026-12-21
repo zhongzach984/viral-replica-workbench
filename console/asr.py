@@ -18,6 +18,23 @@ _model_key = None
 _lock = threading.Lock()
 
 
+def _device() -> str:
+    """Use the GPU only when its libraries really load.
+
+    ``auto`` picks CUDA as soon as an NVIDIA card exists. Without cuBLAS/cuDNN the
+    first run then fails and a second run on the same model never returns.
+    """
+    import ctypes
+    import os
+    names = ("cublas64_12.dll", "cudnn64_9.dll") if os.name == "nt" else ("libcublas.so.12", "libcudnn.so.9")
+    try:
+        for name in names:
+            ctypes.CDLL(name)
+    except OSError:
+        return "cpu"
+    return "auto"
+
+
 def available() -> bool:
     return bool(engines())
 
@@ -127,12 +144,13 @@ def transcribe(wav: Path, model_size: str = "medium", compute_type: str = "int8"
     with _lock:
         key = (model_size, compute_type)
         if _model is None or _model_key != key:
+            device = _device()
             try:
-                _model = WhisperModel(model_size, device="auto", compute_type=compute_type, local_files_only=True)
+                _model = WhisperModel(model_size, device=device, compute_type=compute_type, local_files_only=True)
             except Exception:
                 if local_only:
                     raise
-                _model = WhisperModel(model_size, device="auto", compute_type=compute_type)
+                _model = WhisperModel(model_size, device=device, compute_type=compute_type)
             _model_key = key
         segments, info = _model.transcribe(
             audio, language=(language or "").strip() or None, vad_filter=True, word_timestamps=True)

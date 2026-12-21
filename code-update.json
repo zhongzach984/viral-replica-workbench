@@ -1,13 +1,13 @@
 {
   "format": 1,
   "runtime": 1,
-  "version": "20261221-0100",
+  "version": "20261221-0200",
   "files": {
     "LICENSE": "eb110e8e29566fd4de1da50097ff397b38df7ec36183e61249290a6b3164e6d1",
     "README.md": "6ad4cb93def7475bec78db9390d6ad1e52ded3bcc44be1679b974fe67d9bd1ab",
-    "VERSION": "319c449eac333d8c874ac1ac4ef61e0f61f26e1ea38f4770af59f4fcf523359d",
+    "VERSION": "af5e88adc2bfddb30262fc1b5638434e154f5a4f3801dd7a437e31b211b8f2df",
     "console/align_models.py": "1811fdef327820698b2c9abfc54f77f3fbc7d4c16c56f211a0fa1df35cc0952a",
-    "console/asr.py": "226bb63beb9258a606765e88091bcdab898f962c447394c888dc0bd344fc6d1a",
+    "console/asr.py": "3977c735d0f8d5282b62f14b9d8e3377f5e6fe3e861a8c92ce357647f66d0df6",
     "console/cast.py": "0bc2fe273982892cd54ff95eb69fc39f64cf998a7b2a0f6598907f6f4da74096",
     "console/channel_text.py": "f68cfc40430ae9bd0a1890b8518a8381376f7f73f9705df3e4394cfe9965c647",
     "console/config.py": "5ca8a51aecc74f8c383ebd1a672c0a9400286b65c92af54ee7d7bf59c9fca6b9",
