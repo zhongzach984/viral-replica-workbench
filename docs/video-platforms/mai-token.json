@@ -1,0 +1,96 @@
+{
+  "label": "mai-token",
+  "headers": {
+    "Authorization": "Bearer {key}"
+  },
+  "create": {
+    "path": "/v1/videos",
+    "task_id": [
+      "id",
+      "task_id"
+    ],
+    "body": {
+      "model": "{model}",
+      "content": [
+        {
+          "type": "text",
+          "text": "{prompt}"
+        },
+        {
+          "$each": "images",
+          "item": {
+            "type": "image_url",
+            "role": "reference_image",
+            "image_url": {
+              "url": "{url}"
+            }
+          }
+        },
+        {
+          "$each": "videos",
+          "item": {
+            "type": "video_url",
+            "role": "reference_video",
+            "video_url": {
+              "url": "{url}"
+            }
+          }
+        },
+        {
+          "$each": "audios",
+          "item": {
+            "type": "audio_url",
+            "role": "reference_audio",
+            "audio_url": {
+              "url": "{url}"
+            }
+          }
+        }
+      ],
+      "resolution": "{resolution}",
+      "ratio": "{ratio}",
+      "duration": "{duration}",
+      "generate_audio": true
+    }
+  },
+  "query": {
+    "path": "/v1/videos/{task_id}",
+    "status": "status",
+    "video_url": [
+      "video_url"
+    ],
+    "error": [
+      "error.message",
+      "fail_reason"
+    ]
+  },
+  "upload": {
+    "kind": "viraltok"
+  },
+  "media": {
+    "video_max_pixels": 921600
+  },
+  "limits": {
+    "durations": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "max_images": 4,
+    "video": true,
+    "audio": true
+  },
+  "prompt_tokens": {
+    "image": "@图{n}",
+    "video": "@视频{n}",
+    "audio": "@音频{n}"
+  }
+}

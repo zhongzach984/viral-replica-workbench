@@ -167,8 +167,9 @@ def parse_custom(text: str) -> dict:
         raise ValueError('自定义接口说明的 ok 要写成 {"path": "code", "values": [0]}')
     upload = data.get("upload")
     if upload is not None:
-        if _need(upload, dict, "upload").get("kind") not in {"multipart", "signed_put"}:
-            raise ValueError("自定义接口说明的 upload.kind 只能是 multipart 或 signed_put")
+        if _need(upload, dict, "upload").get("kind") not in {"multipart", "signed_put", "viraltok"}:
+            raise ValueError("自定义接口说明的 upload.kind 只能是 multipart、signed_put 或 viraltok")
+    if upload is not None and upload["kind"] != "viraltok":
         engine.check_url(upload.get("url"), "upload.url")
         _paths(upload.get("file_url"), "upload.file_url")
         if upload["kind"] == "signed_put":
@@ -234,6 +235,8 @@ def build(channel: str, values: dict, model: str | None = None) -> dict:
     spec = {**copy.deepcopy(protocol), "schema_version": engine.SCHEMA, "channel": channel, "label": name,
             "base_url": engine.check_url(base, name + " 地址"), "model": model,
             "resolution": values.get(prefix + "_RESOLUTION") or "", "key_env": prefix + "_API_KEY"}
+    if (spec.get("upload") or {}).get("kind") == "viraltok" and not values.get("JIMMY_API_KEY"):
+        del spec["upload"]  # preflight then explains that a public link is needed
     storage = {k: values.get("S3_" + k.upper()) for k in ("endpoint", "region", "bucket")}
     if any(storage.values()):
         if not all(storage.values()) or not values.get("S3_ACCESS_KEY_ID") or not values.get("S3_SECRET_ACCESS_KEY"):

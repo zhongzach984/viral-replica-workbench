@@ -172,10 +172,13 @@ git clone https://github.com/zhongzach984/viral-replica-workbench.git
 | `media` | 每类素材怎么发：`data_uri`、`base64`，或 `url`（只收公网链接，要填对象存储或 `upload`） |
 | `media.video_max_pixels` | 平台限制参考视频尺寸时填，例如 `921600`（720×1280），超过会自动缩小 |
 | `upload` | 平台自带上传接口时填，例如 `{"kind": "multipart", "url": "https://…/files", "field": "file", "file_url": "data.url"}` |
+| `upload` 写 `{"kind": "viraltok"}` | 平台只收公网链接、又没有上传接口时，用你自己的 ViralTok 账号中转素材（要先填三方渠道 Key；素材会传到 ViralTok）。填了对象存储时优先用对象存储 |
 | `limits` | 平台支持的秒数、最多几张图、是否支持参考视频和音频。没有对应秒数时，会生成长一档再裁剪 |
 | `prompt_tokens` | 平台在提示词里引用素材的写法，例如 `{"image": "@Image{n}", "video": "@Video{n}"}` |
 
 `body` 里可以用：`{model}` `{prompt}` `{duration}` `{duration:str}` `{ratio}` `{resolution}` `{width}` `{height}`，以及 `{images}` `{videos}` `{audios}`（全部链接）、`{image}` `{image2}` `{video}` `{audio}`（单个）。没有素材时，对应字段会自动去掉。每个素材要包成对象时这样写：`[{"$each": "images", "item": {"type": "image", "url": "{url}"}}]`。返回里的位置用点号写，例如 `data.0.url`、`outputs[type=video].url`。
+
+现成的例子：[mai-token](docs/video-platforms/mai-token.json)（Base URL 填 `https://api.mai-token.com`，模型填 `sdj-2.0-mini` 等；Key 要属于对应分组）。
 
 不想自己写，可以把平台的接口文档和上面这一节一起发给 AI，让它写出 JSON。
 

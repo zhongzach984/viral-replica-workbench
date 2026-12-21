@@ -197,6 +197,31 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(rewrite("ark", "图1 @image1"), "图1 @image1")
 
 
+class MaiTokenTests(unittest.TestCase):
+    TEXT = (ROOT / "docs/video-platforms/mai-token.json").read_text(encoding="utf-8")
+    VALUES = {"VIDEO_CUSTOM_SPEC": TEXT, "VIDEO_CUSTOM_BASE_URL": "https://api.mai-token.com", "VIDEO_CUSTOM_MODEL": "sdj-2.0-mini"}
+
+    def test_request_status_and_reference_names(self):
+        c, http = client("video_custom", (200, {"id": "task_1", "task_id": "task_1", "status": "queued"}), (200, {"status": "completed", "video_url": "https://v/x.mp4"}),
+                         (200, {"status": "failed", "error": {"message": "why"}}), JIMMY_API_KEY="j", **self.VALUES)
+        self.assertEqual(c.create_video({**REQUEST, "duration": 4}), "task_1")
+        method, url, headers, raw = http.calls[0]
+        self.assertEqual((method, url, headers["Authorization"]), ("POST", "https://api.mai-token.com/v1/videos", "Bearer KEY"))
+        body = json.loads(raw)
+        self.assertEqual((body["duration"], body["ratio"], body["resolution"], body["model"]), (5, "9:16", "720p", "sdj-2.0-mini"))
+        self.assertEqual([x.get("role") for x in body["content"]], [None, "reference_image", "reference_image", "reference_video"])
+        self.assertEqual(c.get_status("task_1"), {"status": "completed", "video_url": "https://v/x.mp4"})
+        self.assertIn("why", c.get_status("task_1")["error_message"])
+        text = vc.rewrite(c.spec, "图1和@图2，@image1，视频1，截图1", images=2, videos=1)
+        self.assertEqual(text, "@图1 和@图2，@图1，@视频1，截图1")
+
+    def test_relay_needs_the_viraltok_key(self):
+        need = dict(images=1, video=True, audio=False, seconds=6)
+        self.assertEqual(vc.preflight(spec("video_custom", JIMMY_API_KEY="j", **self.VALUES), **need), [])
+        with self.assertRaisesRegex(ValueError, "对象存储"):
+            vc.preflight(spec("video_custom", **self.VALUES), **need)
+
+
 class SettingsTests(unittest.TestCase):
     def test_bad_descriptions_are_refused(self):
         def change(**parts):

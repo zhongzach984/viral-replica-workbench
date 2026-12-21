@@ -171,7 +171,7 @@ def rewrite_tokens(prompt: str, tokens: dict[str, str] | None, counts: dict[str,
             after = prompt[match.end():match.end() + 1]
             return token.replace("{n}", str(n)) + (" " if re.match(r"[A-Za-z0-9_\u4e00-\u9fff]", after) else "")
         # “截图1” and similar words are prose, not references.
-        prompt = re.sub(rf"(?:@{kind}|(?<![截插配]){chinese[kind]})(\d+)", swap, prompt, flags=re.I)
+        prompt = re.sub(rf"(?:@{kind}|@?(?<![截插配]){chinese[kind]})(\d+)", swap, prompt, flags=re.I)
     return prompt
 
 
@@ -557,6 +557,17 @@ class ProviderUploader:
             raise ProviderError("参考素材上传失败：平台没有返回上传地址（没有费用）")
         self._send("PUT", check_url(target, "上传地址"), {"Content-Type": _mime(path)}, path.read_bytes())
         return url
+
+    def _viraltok(self, path: Path) -> str:
+        """Host files through the user's own ViralTok account when the platform only reads public links."""
+        from jimmy_file_upload import JimmyFileUploader
+        key = self.secrets.get("JIMMY_API_KEY", "")
+        if not key:
+            raise ProviderError("素材要经三方渠道（ViralTok）中转，但它的 Key 没填（没有费用）")
+        try:
+            return JimmyFileUploader(key).upload(path)["url"]
+        except (RuntimeError, ValueError, KeyError) as exc:
+            raise ProviderError(f"经三方渠道中转素材失败：{exc}（还没创建任务，没有费用）") from exc
 
     def _multipart(self, path: Path) -> str:
         rule = self.spec["upload"]
