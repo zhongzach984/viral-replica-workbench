@@ -83,6 +83,7 @@ git clone https://github.com/zhongzach984/viral-replica-workbench.git
 
   ![高级设置](docs/images/05-advanced-base-url.png)
 
+- **推理和生图用不同的中转站（或同站不同分组的 Key）**：生图填在“官方”（Base URL 和 Key），推理选“自定义”，填另一个站的 Base URL、模型和 Key。点 **测试连接** 会列出这个 Key 能用哪些模型。
 - **DeepSeek / 豆包 / 自定义**：在 **推理模型** 的“用哪个”里选对应渠道，下面会出现它自己的 Key 输入框；地址和模型 ID 在高级设置里改。
 
 ### 接自己的视频平台
@@ -178,7 +179,7 @@ git clone https://github.com/zhongzach984/viral-replica-workbench.git
 
 `body` 里可以用：`{model}` `{prompt}` `{duration}` `{duration:str}` `{ratio}` `{resolution}` `{width}` `{height}`，以及 `{images}` `{videos}` `{audios}`（全部链接）、`{image}` `{image2}` `{video}` `{audio}`（单个）。没有素材时，对应字段会自动去掉。每个素材要包成对象时这样写：`[{"$each": "images", "item": {"type": "image", "url": "{url}"}}]`。返回里的位置用点号写，例如 `data.0.url`、`outputs[type=video].url`。
 
-现成的例子：[mai-token](docs/video-platforms/mai-token.json)（Base URL 填 `https://api.mai-token.com`，模型填 `sdj-2.0-mini` 等；Key 要属于对应分组）。
+现成的例子：[mai-token 的 sdj 分组](docs/video-platforms/mai-token.json)、[mai-token 的 sdg-2.5 系列](docs/video-platforms/mai-token-sdg-2.5.json)（Base URL 填 `https://api.mai-token.com`，模型填 `sdj-2.0-mini` 等；Key 要属于对应分组）。
 
 不想自己写，可以把平台的接口文档和上面这一节一起发给 AI，让它写出 JSON。
 

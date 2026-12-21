@@ -215,6 +215,18 @@ class MaiTokenTests(unittest.TestCase):
         text = vc.rewrite(c.spec, "图1和@图2，@image1，视频1，截图1", images=2, videos=1)
         self.assertEqual(text, "@图1 和@图2，@图1，@视频1，截图1")
 
+    def test_sdg_contract(self):
+        text = (ROOT / "docs/video-platforms/mai-token-sdg-2.5.json").read_text(encoding="utf-8")
+        values = {**self.VALUES, "VIDEO_CUSTOM_SPEC": text, "VIDEO_CUSTOM_MODEL": "sdg-2.5-720p"}
+        c, http = client("video_custom", (200, {"id": "T", "task_id": "T", "status": "queued"}), (200, {"status": "completed", "result": {"url": "https://v/x.mp4"}}), **values)
+        self.assertEqual(c.create_video(REQUEST), "T")
+        self.assertEqual(json.loads(http.calls[0][3]), {"contract_version": "video-v1", "model": "sdg-2.5-720p", "prompt": REQUEST["prompt"], "duration": 6,
+            "resolution": "720p", "ratio": "9:16", "references": [*[{"type": "image", "role": "reference_image", "source": u} for u in IMAGES],
+            {"type": "video", "role": "reference_video", "source": "https://m.example/v.mp4"}]})
+        self.assertEqual(c.get_status("T")["video_url"], "https://v/x.mp4")
+        with self.assertRaisesRegex(ValueError, "对象存储"):
+            vc.preflight(c.spec, images=1, video=False, audio=False, seconds=6)
+
     def test_relay_needs_the_viraltok_key(self):
         need = dict(images=1, video=True, audio=False, seconds=6)
         self.assertEqual(vc.preflight(spec("video_custom", JIMMY_API_KEY="j", **self.VALUES), **need), [])
@@ -276,6 +288,28 @@ class ModelListTests(unittest.TestCase):
             self.assertIn("HTTP 401", answer)
             self.assertNotIn("secret", answer)
         self.assertEqual(gateway.available_models("nope"), {})
+
+
+class RelayTests(unittest.TestCase):
+    def test_new_models_get_the_parameters_they_accept(self):
+        from console.gateway.adapters import custom
+        body = lambda model: custom.reason_body({"model": model}, [], temperature=.4, max_tokens=9)
+        self.assertEqual(body("gpt-5.6-sol"), {"model": "gpt-5.6-sol", "messages": [], "max_completion_tokens": 9})
+        self.assertEqual(body("deepseek-v4.1-flash")["max_tokens"], 9)
+
+    def test_image_task_is_waited_for_and_never_resubmitted(self):
+        from console.gateway.adapters import official
+        from console.gateway.errors import ImageError
+        answers = [b'{"status":"in_progress"}', b'{"status":"completed","data":[{"url":"https://x/a.png"}]}']
+        with patch("urllib.request.urlopen") as opened, patch.object(official.time, "sleep"):
+            opened.return_value.__enter__.return_value.read.side_effect = answers
+            done = official._finish_relay_task({"task_id": "T1", "status": "queued"}, "https://r.example/v1/images/edits", "k", {})
+            self.assertEqual(done["data"][0]["url"], "https://x/a.png")
+            self.assertTrue(all(c.args[0].full_url == "https://r.example/v1/images/generations/T1" and c.args[0].get_method() == "GET" for c in opened.call_args_list))
+            with self.assertRaisesRegex(ImageError, "why"):
+                official._finish_relay_task({"task_id": "T1", "status": "failed", "error": {"message": "why"}}, "https://r.example/v1/images/edits", "k", {})
+        direct = {"data": [{"b64_json": "x"}]}
+        self.assertIs(official._finish_relay_task(direct, "u", "k", {}), direct)
 
 
 class TranscriptionDeviceTests(unittest.TestCase):

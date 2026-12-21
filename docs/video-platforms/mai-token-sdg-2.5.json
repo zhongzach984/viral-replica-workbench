@@ -1,0 +1,83 @@
+{
+  "label": "mai-token",
+  "headers": {
+    "Authorization": "Bearer {key}"
+  },
+  "create": {
+    "path": "/v1/videos",
+    "task_id": [
+      "task_id",
+      "id"
+    ],
+    "body": {
+      "contract_version": "video-v1",
+      "model": "{model}",
+      "prompt": "{prompt}",
+      "duration": "{duration}",
+      "resolution": "{resolution}",
+      "ratio": "{ratio}",
+      "references": [
+        {
+          "$each": "images",
+          "item": {
+            "type": "image",
+            "role": "reference_image",
+            "source": "{url}"
+          }
+        },
+        {
+          "$each": "videos",
+          "item": {
+            "type": "video",
+            "role": "reference_video",
+            "source": "{url}"
+          }
+        },
+        {
+          "$each": "audios",
+          "item": {
+            "type": "audio",
+            "role": "reference_audio",
+            "source": "{url}"
+          }
+        }
+      ]
+    }
+  },
+  "query": {
+    "path": "/v1/videos/{task_id}",
+    "status": "status",
+    "video_url": [
+      "result.url",
+      "video_url"
+    ],
+    "error": [
+      "error.message"
+    ]
+  },
+  "media": {
+    "image": "url",
+    "video": "url",
+    "audio": "url",
+    "video_max_pixels": 921600
+  },
+  "limits": {
+    "durations": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "max_images": 4,
+    "video": true,
+    "audio": true
+  }
+}

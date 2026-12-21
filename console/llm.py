@@ -37,6 +37,8 @@ def official_error(status: int, detail: str) -> str:
     return implementation(status, detail)
 
 
+# Relay sites behind Cloudflare refuse Python's default client name (error 1010).
+USER_AGENT = "ViralReplicaWorkbench/1"
 _IMAGE_CACHE = config.ROOT / "runtime/temp/llm-images"
 _REQUEST_LIMIT = 3_500_000  # Decimal MB, including base64, text and JSON overhead.
 # Preserve resolution first, then lower it gradually. Never discard image evidence

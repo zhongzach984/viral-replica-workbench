@@ -6,6 +6,7 @@ import http.client
 import json
 import math
 import mimetypes
+import re
 import time
 import urllib.error
 import urllib.request
@@ -33,7 +34,8 @@ def post(url: str, body: dict, api_key: str, timeout: float) -> dict:
     temperature_removed = False
     while True:
         req = urllib.request.Request(url, data=payload, headers={
-            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, method="POST")
+            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+            "User-Agent": llm.USER_AGENT}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
                 raw = resp.read().decode("utf-8")
@@ -111,6 +113,32 @@ def _multipart(preview: dict) -> tuple[bytes, str]:
     return b''.join(chunks), 'multipart/form-data; boundary=' + boundary
 
 
+def _finish_relay_task(payload, url: str, key: str, preview: dict):
+    """Some relays answer with a task instead of the image. Wait for that task; never submit again."""
+    if not isinstance(payload, dict) or payload.get('data') or not (payload.get('task_id') or payload.get('id')) or not payload.get('status'):
+        return payload
+    task = str(payload.get('task_id') or payload['id'])
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,200}', task):
+        return payload
+    request = urllib.request.Request(url.rsplit('/', 1)[0] + '/generations/' + task,
+                                     headers={'Authorization': 'Bearer ' + key, 'User-Agent': llm.USER_AGENT})
+    deadline = time.monotonic() + 900
+    while str(payload.get('status')).lower() not in {'completed', 'succeeded', 'success', 'failed', 'cancelled', 'error'}:
+        if time.monotonic() > deadline:
+            raise ImageError(f'生图还没完成，平台任务号 {task}，可能已计费；请到中转站后台查看，不要重复提交', kind='transient', channel='official', model=preview.get('model', ''))
+        time.sleep(6)
+        try:
+            with urllib.request.urlopen(request, timeout=60, context=llm._ssl_context()) as response:
+                payload = json.loads(response.read())
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            continue
+    if not payload.get('data'):
+        reason = payload.get('error')
+        reason = reason.get('message') if isinstance(reason, dict) else reason
+        raise ImageError(f'生图失败：{reason or "平台没有说明原因"}', kind='invalid_request', channel='official', model=preview.get('model', ''), technical=json.dumps(payload)[:1000])
+    return payload
+
+
 def image_generate(preview: dict, output: Path, *, before_send: Callable[[], None] | None = None) -> dict:
     """Submit one confirmed edit. Only explicit throttling/server failures retry.
 
@@ -125,7 +153,7 @@ def image_generate(preview: dict, output: Path, *, before_send: Callable[[], Non
     from ... import openai_image
     body, content_type = openai_image._multipart(preview)
     request = urllib.request.Request(url, data=body, method='POST', headers={
-        'Content-Type': content_type, 'Authorization': 'Bearer ' + key})
+        'Content-Type': content_type, 'Authorization': 'Bearer ' + key, 'User-Agent': llm.USER_AGENT})
     payload = None
     for attempt in range(len(DELAYS) + 1):
         if before_send:
@@ -157,13 +185,14 @@ def image_generate(preview: dict, output: Path, *, before_send: Callable[[], Non
             raise ImageError(llm.official_error(exc.code, detail), kind=classify(exc.code, detail), channel="official", model=preview.get("model", ""), technical=detail, retryable_elsewhere=True) from None
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             raise ImageError('官方生图请求未完成，可能已计费，请检查本地结果；改用三方渠道重试', kind='transient', channel='official', model=preview.get('model', ''), retryable_elsewhere=True) from exc
+    payload = _finish_relay_task(payload, url, key, preview)
     try:
         item = payload['data'][0]
         if item.get('b64_json'):
             content = base64.b64decode(item['b64_json'], validate=True)
         elif item.get('url'):
             # Download separately, without forwarding the API credential.
-            request = urllib.request.Request(item['url'], method='GET')
+            request = urllib.request.Request(item['url'], method='GET', headers={'User-Agent': llm.USER_AGENT})
             with urllib.request.urlopen(request, timeout=300, context=llm._ssl_context()) as response:
                 content = response.read()
         else:

@@ -112,7 +112,7 @@ class ByteCompatibilityTests(unittest.TestCase):
             response = {'code':0,'data':{'candidates':[{'content':{'parts':[{'text':'OK'}]}}]}} if model.startswith('gemini') else payload
             captured=[]
             def send(req,**kw):
-                captured.append((req.full_url,req.method,req.data,dict(req.headers)))
+                captured.append((req.full_url,req.method,req.data,{k:v for k,v in req.headers.items() if k != 'User-agent'}))
                 return io.BytesIO(json.dumps(response).encode())
             with self.subTest(channel=channel,model=model),patch('urllib.request.urlopen',side_effect=send):
                 self.before.chat(channel,copy.deepcopy(messages),max_tokens=123,temperature=.3,model=model)
@@ -132,7 +132,7 @@ class ByteCompatibilityTests(unittest.TestCase):
                      'images':[{'path':str(image),'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}]}
             captures=[]
             def send(req,**kw):
-                captures.append((req.full_url,req.data,dict(req.headers)))
+                captures.append((req.full_url,req.data,{k:v for k,v in req.headers.items() if k != 'User-agent'}))
                 return io.BytesIO(json.dumps({'data':[{'b64_json':base64.b64encode(b'image-output').decode()}]}).encode())
             with patch('uuid.uuid4',return_value=SimpleNamespace(hex='fixed-boundary')), patch('urllib.request.urlopen',side_effect=send):
                 baseline.generate(preview,folder/'old.png')

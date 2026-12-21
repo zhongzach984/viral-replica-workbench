@@ -20,7 +20,8 @@ def post(url: str, body: dict, api_key: str, timeout: float, provider: str) -> d
     diagnostics = f"（本次请求约 {len(payload) / 1_000_000:.2f} MB，图片 {image_count} 张）"
     req = urllib.request.Request(
         url, data=payload,
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, method="POST")
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+                 "User-Agent": llm.USER_AGENT}, method="POST")
     delays = DELAYS
     context = llm._ssl_context()
     for attempt in range(len(delays) + 1):
