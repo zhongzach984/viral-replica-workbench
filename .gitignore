@@ -19,6 +19,7 @@ runtime/
 !/engine/skills/jimmy-video-generator/scripts/jimmy_submit.py
 !/engine/skills/jimmy-video-generator/scripts/jimmy_file_upload.py
 !/engine/skills/jimmy-video-generator/scripts/seedance_submit.py
+!/engine/skills/jimmy-video-generator/scripts/video_provider.py
 !/engine/skills/jimmy-video-generator/scripts/config.py
 !/engine/skills/jimmy-video-generator/scripts/runtime_dns_patch.py
 !/engine/skills/seedance-storyboard-replication/

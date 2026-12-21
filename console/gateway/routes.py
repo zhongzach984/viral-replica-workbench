@@ -1,5 +1,5 @@
 """One route table; recorded provenance is never a routing preference."""
-from .. import config, store
+from .. import config, store, video_channels
 
 DEFAULT_ROUTES = {
     'analysis':'openai:gpt-5.6-sol', 'script':'openai:gpt-5.6-sol',
@@ -28,7 +28,7 @@ def parse(value, step, values=None):
         valid = {'official','third_party'}
     elif step == 'video':
         channel = {'jimmy':'third_party'}.get(channel,channel)
-        valid = {'third_party'}
+        valid = {'third_party', *video_channels.PRESETS}
     else:
         channel = {'official':'openai','third_party':'jimmy'}.get(channel,channel)
         valid = set(config.PROVIDERS)
@@ -38,7 +38,7 @@ def parse(value, step, values=None):
         values = config.load() if values is None else values
         if step in {'camera_image','storyboard_image','image'}:
             model = values.get('OPENAI_IMAGE_MODEL') if channel == 'official' else 'gpt-image-2'
-        elif step == 'video': model = 'seedance2.0-mini-video'
+        elif step == 'video': model = 'seedance2.0-mini-video' if channel == 'third_party' else values.get(channel.upper() + '_MODEL')
         else: model = values.get('JIMMY_LLM_MODEL' if channel == 'jimmy' else channel.upper() + '_MODEL')
     return {'channel':channel, 'model':model or ''}
 

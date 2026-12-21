@@ -2,7 +2,7 @@
 from __future__ import annotations
 import time
 from contextvars import ContextVar
-from .. import config, store
+from .. import config, store, video_channels
 from ..channel_text import user_message
 from .errors import GatewayError, LLMError, ImageError, classify_error, sanitize
 from . import routes, usage
@@ -14,7 +14,7 @@ _depth = ContextVar('gateway_depth',default=0)
 def label(channel, model=None):
     names = {'openai':'官方','official':'官方','jimmy':'三方渠道','third_party':'三方渠道',
              'third-party':'三方渠道','deepseek':'三方渠道 · DeepSeek','doubao':'三方渠道 · 豆包','custom':'三方渠道 · 自定义'}
-    name = names.get(channel,user_message(channel))
+    name = video_channels.label(channel,config.load()) if channel in video_channels.PRESETS else names.get(channel,user_message(channel))
     if model:
         display = 'GPT-5.6 Sol' if model == 'gpt-5.6-sol' else user_message(model)
         return name + ' · ' + display
@@ -31,6 +31,13 @@ def channels():
             'ready':bool((config.jimmy_configured() if channel == 'jimmy' else values.get(channel.upper()+'_API_KEY')) and model and values.get(prefix+'_BASE_URL')),
             'video_native':channel=='jimmy' and model.lower().startswith('gemini')}
     return result
+
+
+def video_list():
+    values = config.load()
+    third = {'label':label('third_party'),'model':'Seedance 2.0 mini','ready':config.jimmy_configured(),'hint':''}
+    return {'third_party':third,**{name:{'label':video_channels.label(name,values),'model':values.get(name.upper()+'_MODEL',''),
+        'ready':video_channels.ready(name,values),'hint':preset['hint']} for name,preset in video_channels.PRESETS.items()}}
 
 
 def _call(step,route,kind,project,fn,resource=None):
@@ -138,9 +145,11 @@ def _video(action,pid,tid,*args,override=None,fix_plan=None):
         explicit = override or (store.load(pid).get('routes') or {}).get('video')
         if explicit or route['model'] != 'seedance2.0-mini-video': options['model'] = route['model']
         if fix_plan is not None: options['fix_plan'] = fix_plan
+        if route['channel'] != 'third_party': options.update(channel=route['channel'],model=route['model'])
     if action != 'preview' and args:
         run = next((r for r in store.load(pid).get('runs',{}).get(tid,[]) if r.get('rev')==args[0]),{})
         route['model'] = run.get('model') or route['model']
+        route['channel'] = run.get('channel') or route['channel']
     return _call('video',route,'video',pid,lambda:third_party.video(action,pid,tid,*args,**options),
                  f'{tid}:{args[0]}' if args else None)
 
@@ -160,6 +169,11 @@ def video_refresh_all(pid):
 
 def test_connection(channel):
     started = time.monotonic()
+    if channel in video_channels.PRESETS:
+        from .. import jimmy_bridge
+        try: result = jimmy_bridge.check_video_channel(channel)
+        except (GatewayError,ValueError) as exc: result = {'status':sanitize(exc)}
+        return {**result,'error_kind':None,'elapsed_ms':round((time.monotonic()-started)*1000)}
     try:
         if channel not in config.PROVIDERS: raise ValueError('未知推理渠道')
         reason('script',[{'role':'user','content':'Reply with OK'}],max_tokens=16,override=channel,_compat=True)

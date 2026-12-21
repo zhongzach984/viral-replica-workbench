@@ -27,7 +27,7 @@ async function main(){
  const usage=run('usageHtml()');assert.match(usage,/官方 1 次/);assert.match(usage,/约 11 个 token/);assert.match(usage,/0.02 点/);assert.match(usage,/8.00 秒/);
  run('P.breakdown_versions={old:{provider:"jimmy",model:"吉米 · GPT-5.6 Sol（共用 Jimmy Key） · 外部计费"}};renderAnalysis()');assert.doesNotMatch($('#breakdownVersions').textContent,/吉米|Jimmy/);
  assert.doesNotMatch(run('imageRecordCard({id:"old-image",state:"completed",preview:{model:"吉米 · Jimmy"}})'),/吉米|Jimmy/);
- assert.match(source,/完整任务单（三方渠道请求）/);assert.doesNotMatch(source,/完整任务单 jimmy-job/);
+ assert.match(source,/完整任务单（\$\{esc\(videoChannelName\(pending\)\)\}请求）/);assert.doesNotMatch(source,/完整任务单 jimmy-job/);
  console.log('Round 21 UI: routes, connection buttons, historical text, and usage passed');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

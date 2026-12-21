@@ -1,4 +1,6 @@
-# 爆款复刻工作台
+# 爆款复刻工作台（可接任意视频平台）
+
+> 本仓库改自 [alyunzhangu/viral-replica-workbench](https://github.com/alyunzhangu/viral-replica-workbench)。改动：生视频不再只能用 ViralTok，可以接 fal、Seedance 官方、可灵、MiniMax，或自己填写任意平台的接口。
 
 把一条带货爆款视频，换成你自己的模特和商品，复刻出一条新视频。整个过程在一个本地网页里完成：哪一步都看得见，哪一格不对就改哪一格，调用付费接口之前都会先让你确认。
 
@@ -16,7 +18,7 @@
 **1. 下载**：点本页右上角绿色的 **Code → Download ZIP**，解压到任意文件夹；会用 git 的话也可以：
 
 ```bash
-git clone https://github.com/alyunzhangu/viral-replica-workbench.git
+git clone https://github.com/zhongzach984/viral-replica-workbench.git
 ```
 
 **2. 双击启动**：macOS 双击 `start.command`，Windows 双击 `start.bat`。
@@ -39,10 +41,11 @@ git clone https://github.com/alyunzhangu/viral-replica-workbench.git
 | 你的情况 | 要填的 Key | 能做什么 |
 | --- | --- | --- |
 | **最省事（推荐新手）** | 只填 **三方渠道 Key**（ViralTok） | 拆解、生图、生视频全部能用 |
-| 有 OpenAI 账号 | 再填 **官方 OpenAI Key** | 拆解和生图改走 OpenAI 官方，生视频仍走三方渠道 |
+| 有 OpenAI 账号 | 再填 **官方 OpenAI Key** | 拆解和生图改走 OpenAI 官方 |
+| 用别家的视频模型 | fal、Seedance 官方、可灵、MiniMax 或自定义平台的 Key | 生视频改走你选的平台，见[接自己的视频平台](#接自己的视频平台) |
 | 用中转 / 其他模型 | OpenAI 兼容中转、DeepSeek、豆包、自定义接口的 Key | 拆解（推理）换成这些；生图可用 OpenAI 兼容中转 |
 
-> 生视频目前只支持三方渠道（ViralTok），所以**三方渠道 Key 是必填的**；其余都是可选。
+> 每一类（推理、生图、生视频）至少有一个能用的 Key 就行，三方渠道 Key 不是必填的。
 
 ### 第 1 步：拿到三方渠道 Key（ViralTok）
 
@@ -82,10 +85,104 @@ git clone https://github.com/alyunzhangu/viral-replica-workbench.git
 
 - **DeepSeek / 豆包 / 自定义**：在 **推理模型** 的“用哪个”里选对应渠道，下面会出现它自己的 Key 输入框；地址和模型 ID 在高级设置里改。
 
+### 接自己的视频平台
+
+在设置的 **生视频模型** 里选平台，填 Key，保存，再点 **测试连接**（免费，不会生成视频）。
+
+| 平台 | Key 在哪里拿 | 参考图 | 原片视频 | 参考音频 |
+| --- | --- | --- | --- | --- |
+| fal | fal.ai → Dashboard → Keys | 自动上传 | 自动上传 | 自动上传 |
+| Seedance 官方（BytePlus / 火山方舟） | ModelArk / 方舟控制台 → API Key | 直接发送 | 要填对象存储 | 直接发送 |
+| 可灵官方 | 可灵开放平台 → API Key | 直接发送 | 要填对象存储 | 不支持 |
+| MiniMax 官方 | platform.minimax.io → API Key | 直接发送 | 直接发送 | 直接发送 |
+| 自定义平台 | 你的平台或中转站 | 看平台 | 看平台 | 看平台 |
+
+- **模型、地址、清晰度都能改**。模型名以平台文档为准，平台上新后改这里就行。
+- **对象存储**：有些平台只收公网视频链接。填好以后，参考素材会先传到你自己的存储桶，再给平台一个 24 小时有效的私密链接。支持 S3 兼容的服务（AWS S3、Cloudflare R2、阿里云 OSS、火山 TOS 等）。文件不会自动删除，建议给 `viral-replica/` 目录设置自动过期。
+- **真人脸**：Seedance 官方接口不接受直接上传真人脸的参考图和视频，具体看它的文档。
+- 换平台只影响之后的新预览。已经提交的任务会继续向原来的平台查询。
+
+#### 自定义平台：接口说明怎么写
+
+只要平台是“提交任务 → 查询进度 → 拿视频地址”，就能用一段 JSON 接进来，不用改代码。选 **自定义平台**，点 **填入示例**，再按平台文档改字段名：
+
+```json
+{
+  "label": "我的平台",
+  "headers": {
+    "Authorization": "Bearer {key}"
+  },
+  "create": {
+    "path": "/v1/video/generations",
+    "task_id": [
+      "task_id",
+      "id",
+      "data.task_id"
+    ],
+    "body": {
+      "model": "{model}",
+      "prompt": "{prompt}",
+      "duration": "{duration}",
+      "aspect_ratio": "{ratio}",
+      "resolution": "{resolution}",
+      "images": "{images}",
+      "videos": "{videos}"
+    }
+  },
+  "query": {
+    "path": "/v1/video/generations/{task_id}",
+    "status": [
+      "status",
+      "data.status"
+    ],
+    "video_url": [
+      "video_url",
+      "url",
+      "data.video_url",
+      "data.url"
+    ],
+    "error": [
+      "error.message",
+      "message"
+    ]
+  },
+  "media": {
+    "image": "data_uri"
+  },
+  "limits": {
+    "durations": [
+      5,
+      10
+    ],
+    "max_images": 4,
+    "video": false,
+    "audio": false
+  }
+}
+```
+
+| 字段 | 作用 |
+| --- | --- |
+| `headers` | 请求头。Key 写成 `{key}`，真实的 Key 填在 Key 输入框里 |
+| `create` | 提交任务：`path` 接在 Base URL 后面，`body` 是请求内容，`task_id` 是返回里任务号的位置 |
+| `query` | 查询任务：`path` 里要有 `{task_id}`；`status`、`video_url`、`error` 是返回里对应字段的位置，可以写几个备选 |
+| `query.running` / `success` / `failed` | 平台的状态词比较特别时才要写，例如 `"success": ["OK2"]` |
+| `query.result` | 完成后还要再请求一次才给视频地址时填，例如 `{"path": "/result/{task_id}"}` |
+| `ok` | 平台出错也返回 HTTP 200 时填，例如 `{"path": "code", "values": [0]}` |
+| `media` | 每类素材怎么发：`data_uri`、`base64`，或 `url`（只收公网链接，要填对象存储或 `upload`） |
+| `media.video_max_pixels` | 平台限制参考视频尺寸时填，例如 `921600`（720×1280），超过会自动缩小 |
+| `upload` | 平台自带上传接口时填，例如 `{"kind": "multipart", "url": "https://…/files", "field": "file", "file_url": "data.url"}` |
+| `limits` | 平台支持的秒数、最多几张图、是否支持参考视频和音频。没有对应秒数时，会生成长一档再裁剪 |
+| `prompt_tokens` | 平台在提示词里引用素材的写法，例如 `{"image": "@Image{n}", "video": "@Video{n}"}` |
+
+`body` 里可以用：`{model}` `{prompt}` `{duration}` `{duration:str}` `{ratio}` `{resolution}` `{width}` `{height}`，以及 `{images}` `{videos}` `{audios}`（全部链接）、`{image}` `{image2}` `{video}` `{audio}`（单个）。没有素材时，对应字段会自动去掉。每个素材要包成对象时这样写：`[{"$each": "images", "item": {"type": "image", "url": "{url}"}}]`。返回里的位置用点号写，例如 `data.0.url`、`outputs[type=video].url`。
+
+不想自己写，可以把平台的接口文档和上面这一节一起发给 AI，让它写出 JSON。
+
 ### 填好以后
 
 - 卡片里显示“未填 Key”的选项不能用；填好保存后，这几个字会消失。
-- 没填官方 OpenAI Key 时，工作台会自动改用三方渠道，不用手动切换。
+- 没填官方 OpenAI Key 时，推理和生图会自动改用三方渠道，不用手动切换。
 - 换 Key：直接在原来的框里粘贴新的再保存；框里留空保存不会清掉旧 Key。
 - 每次真正花钱（生图、生视频、检查视频）之前，工作台都会先弹出确认，你点了才会调用。
 
@@ -95,6 +192,7 @@ git clone https://github.com/alyunzhangu/viral-replica-workbench.git
 - **网页打不开**：确认启动窗口没有关掉（关掉窗口工作台就停了），然后在浏览器打开 http://127.0.0.1:8765 。
 - **提示端口 8765 被占用**：关掉占用的程序，或者重启电脑后再双击启动。
 - **生成时报“还没填三方渠道 Key”**：回到设置，按上面第 3 步填好并保存。
+- **换了视频平台后生成失败**：看失败原因。写着“没有接受这个任务”的，说明任务没有创建，按提示改好再重新生成预览。
 - **数据在哪**：所有项目在本文件夹的 `projects/`，素材库在 `library/`；换电脑时把整个文件夹拷过去即可。
 
 ## 致谢和许可
@@ -110,7 +208,7 @@ git clone https://github.com/alyunzhangu/viral-replica-workbench.git
 **老版本（右上角没有“软件更新”按钮）**：只需覆盖一次，之后就可以自动更新。
 
 1. 关掉工作台和它的启动窗口。
-2. 打开 [GitHub 仓库](https://github.com/alyunzhangu/viral-replica-workbench)，点击 **Code → Download ZIP**，下载最新 ZIP。
+2. 打开 [GitHub 仓库](https://github.com/zhongzach984/viral-replica-workbench)，点击 **Code → Download ZIP**，下载最新 ZIP。
 3. 解压 ZIP，打开解压出的文件夹，把**里面的全部文件**拖进原来的工作台安装文件夹（`server.py` 所在的文件夹）。
 4. 提示文件重名时，选择“全部替换”。
 5. 双击原目录里的 `start.command`（macOS）或 `start.bat`（Windows）启动。

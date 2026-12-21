@@ -405,6 +405,7 @@ class Handler(BaseHTTPRequestHandler):
                     "asr": asr.available(), "asr_engines": asr.engines(), "jimmy": config.jimmy_configured(),
                     "runtime": runtime_env.report(),
                     "providers": gateway.channels(),
+                    "video_channels": gateway.video_list(),
                     "routes": gateway.routes.public_routes(),
                     "dialogue_provider_routes": {channel: gateway.routes.resolve('dialogue_proposal', override=channel, values=route_values)
                                                  for channel in config.PROVIDERS},

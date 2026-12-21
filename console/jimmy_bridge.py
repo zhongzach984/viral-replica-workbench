@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, gateway, jobs, media, motion, openai_image, remote_query, replacement_guard, scene_plan, segment_timing, store
+from . import config, gateway, jobs, media, motion, openai_image, remote_query, replacement_guard, scene_plan, segment_timing, store, video_channels
 from .channel_text import technical_detail, user_message, third_party_message
 
 MINI = "seedance2.0-mini"
@@ -48,6 +48,62 @@ def _call(args: list[str], cwd: Path, timeout: float = 600) -> str:
         msg = (proc.stderr or proc.stdout or "").strip().splitlines()
         raise BridgeError(msg[-1] if msg else f"命令失败（退出码 {proc.returncode}）")
     return proc.stdout
+
+
+def _video_channel(channel: str | None, model: str | None) -> dict | None:
+    """The channel description for a new preview; None keeps the original ViralTok path."""
+    if not channel or channel == "third_party":
+        return None
+    try:
+        return video_channels.build(channel, config.load(), model)
+    except ValueError as exc:
+        raise BridgeError(str(exc)) from None
+
+
+def _channel_preflight(spec: dict | None, **needs) -> list[str]:
+    if spec is None:
+        return []
+    try:
+        return video_channels.preflight(spec, **needs)
+    except ValueError as exc:
+        raise BridgeError(str(exc)) from None
+
+
+def _freeze_channel(spec: dict | None, pkg: Path) -> dict:
+    """Later queries must use the platform that created the task, even if Settings changed."""
+    if spec is None:
+        return {}
+    store.atomic_write_json(pkg / "video-provider.json", spec)
+    return {"channel": spec["channel"], "channel_label": spec["label"], "provider_sha256": video_channels.digest(spec)}
+
+
+def _channel_args(pid: str, run: dict) -> list[str]:
+    if not run.get("provider_sha256"):
+        return []
+    path = store.project_dir(pid) / run["package"] / "video-provider.json"
+    try:
+        spec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise BridgeError("这次生成的渠道记录缺失，不能继续") from None
+    if video_channels.digest(spec) != run["provider_sha256"]:
+        raise BridgeError("这次生成的渠道记录被改动过，请重新生成预览")
+    if not config.get(spec["key_env"]):
+        raise BridgeError(f"还没填 {spec['label']} 的 Key：点右上角“设置”，在“生视频模型”里填写")
+    return ["--provider", str(path)]
+
+
+def check_video_channel(channel: str) -> dict:
+    """Free connection check: asks for a task that does not exist."""
+    import tempfile
+    spec = _video_channel(channel, None)
+    if not config.get(spec["key_env"]):
+        raise BridgeError(f"还没填 {spec['label']} 的 Key")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "video-provider.json"
+        store.atomic_write_json(path, spec)
+        out = _call([str(_script("jimmy_cli.py")), "provider-check", "--provider", str(path),
+                     "--env-file", str(config.jimmy_env_file())], Path(folder), timeout=60)
+    return json.loads(out)
 
 
 def _record_error(record: dict, exc: object, *, field: str = "error") -> None:
@@ -326,19 +382,20 @@ def verify_preview_current(data: dict, task: dict, run: dict, directory: Path) -
     _check_kind(task, data, directory)
 
 
-def preview(pid: str, tid: str, *, model: str | None = None, fix_plan=None) -> dict:
+def preview(pid: str, tid: str, *, model: str | None = None, fix_plan=None, channel: str | None = None) -> dict:
     """Build plan → package; one script-model motion audit, no Jimmy generation."""
     data = store.load(pid)
     task = _task(data, tid)
     if task.get("kind") == "director":
-        return director_preview(pid, tid, model=model, **({'fix_plan': fix_plan} if fix_plan is not None else {}))
+        return director_preview(pid, tid, model=model, **({'fix_plan': fix_plan} if fix_plan is not None else {}),
+                                **({'channel': channel} if channel else {}))
     if fix_plan is not None:
         raise ValueError('修改方案只适用于导演段落')
     d = store.project_dir(pid)
     rev = _next_rev(data, tid, d / "packages")
     pkg = d / "packages" / f"{tid}-{rev}"
     try:
-        return _preview(pid, tid, data, task, d, rev, pkg, **({"model":model} if model else {}))
+        return _preview(pid, tid, data, task, d, rev, pkg, **({"model":model} if model else {}), **({"channel":channel} if channel else {}))
     except Exception:
         # A failed preflight leaves nothing behind; the next attempt gets a clean revision.
         shutil.rmtree(pkg, ignore_errors=True)
@@ -347,7 +404,11 @@ def preview(pid: str, tid: str, *, model: str | None = None, fix_plan=None) -> d
         raise
 
 
-def _preview(pid: str, tid: str, data: dict, task: dict, d: Path, rev: str, pkg: Path, *, model: str | None = None) -> dict:
+def _preview(pid: str, tid: str, data: dict, task: dict, d: Path, rev: str, pkg: Path, *, model: str | None = None,
+             channel: str | None = None) -> dict:
+    provider = _video_channel(channel, model)
+    channel_notes = _channel_preflight(provider, images=len(task.get("image_ids") or []), video=task.get("mode") == "video",
+                                       audio=bool(task.get("audio_id")), seconds=int(task["duration"]))
     check = replacement_check(data, task, d, compare_motion=True)
     preflight = preflight_fingerprint(data, task, d)
 
@@ -435,6 +496,8 @@ def _preview(pid: str, tid: str, data: dict, task: dict, d: Path, rev: str, pkg:
                              "method": "reference_audio"}
 
     prompt = compose_prompt(data, prompt_task or task, d)
+    if provider:
+        prompt = video_channels.rewrite(provider, prompt, images=len(image_ids), videos=len(video_ids), audios=len(audio_ids))
     if len(prompt) > 5000:
         raise BridgeError(f"提示词 {len(prompt)} 字，超过 5000 字上限，请精简本段描述")
     if not image_ids and not video_ids:
@@ -453,6 +516,9 @@ def _preview(pid: str, tid: str, data: dict, task: dict, d: Path, rev: str, pkg:
             "metadata": metadata}
     if model:
         plan["model"] = model
+    if provider:
+        plan.update(model=provider["model"], channel_capabilities=video_channels.capabilities(provider))
+    frozen_channel = _freeze_channel(provider, pkg)
     job, handoff = _prepare_package(plan, pkg)
     model = job["tasks"][0]["model"]
     billing = duration + (round(clip_info["duration"]) if (clip_info and model == MINI_VIDEO) else 0)
@@ -478,6 +544,9 @@ def _preview(pid: str, tid: str, data: dict, task: dict, d: Path, rev: str, pkg:
               "preflight_fingerprint": preflight,
               "person_replaced": bool(replacement_guard.replaced_people(data, task)),
               "created": time.strftime("%H:%M:%S")}
+    if provider:
+        record.update(frozen_channel, **video_channels.billing(provider, duration, clip_info["duration"] if clip_info else 0))
+        record["warnings"] = [*record["warnings"], *channel_notes]
     # Any older pending preview for this task is superseded.
     def fn(x: dict) -> None:
         runs = x.setdefault("runs", {}).setdefault(tid, [])
@@ -502,7 +571,7 @@ def _prepare_package(plan: dict, pkg: Path) -> tuple[dict, dict]:
             json.loads((review / "jimmy-handoff.json").read_text(encoding="utf-8")))
 
 
-def director_preview(pid: str, seg_id: str, *, model: str | None = None, fix_plan=None) -> dict:
+def director_preview(pid: str, seg_id: str, *, model: str | None = None, fix_plan=None, channel: str | None = None) -> dict:
     """Package the authored prompt and ordered full-frame images verbatim."""
     from . import director
     with store._lock(pid):
@@ -534,6 +603,8 @@ def director_preview(pid: str, seg_id: str, *, model: str | None = None, fix_pla
         duration = segment.get("duration")
         if isinstance(duration, bool) or not isinstance(duration, int) or not 4 <= duration <= 15:
             raise BridgeError("生成时长必须是 4–15 的整数秒")
+        provider = _video_channel(channel, model)
+        channel_notes = _channel_preflight(provider, images=len(keys), video=segment["mode"] == "video", audio=False, seconds=duration)
         mapping = {key: segment[key] for key in ("source_start", "source_end", "source_seconds", "target_seconds", "stretch")}
         directory = store.project_dir(pid)
         refs = director.references(data, segment, directory)
@@ -594,6 +665,8 @@ def director_preview(pid: str, seg_id: str, *, model: str | None = None, fix_pla
                                     "path": str(clip.resolve()), "sha256": store.sha256_file(clip)})
                 video_ids.append("source-clip")
             job_id = f"{pid}-{seg_id}-{rev}"
+            if provider:
+                prompt = video_channels.rewrite(provider, prompt, images=len(image_ids), videos=len(video_ids))
             task = {"id": seg_id, "order": 1, "start": 0, "end": duration, "duration": duration,
                     "ratio": "9:16", "prompt": prompt, "image_ids": image_ids, "reference_video_ids": video_ids}
             plan = {"schema_version": "chain5.package-plan.v1", "job_id": job_id, "revision": rev,
@@ -602,6 +675,9 @@ def director_preview(pid: str, seg_id: str, *, model: str | None = None, fix_pla
                                                "source_range": [segment["source_start"], segment["source_end"]], **mapping}}}
             if model:
                 plan["model"] = model
+            if provider:
+                plan.update(model=provider["model"], channel_capabilities=video_channels.capabilities(provider))
+            frozen_channel = _freeze_channel(provider, pkg)
             job, handoff = _prepare_package(plan, pkg)
             effective_model = job["tasks"][0]["model"]
             billing = duration + (duration if clip_info and effective_model == MINI_VIDEO else 0)
@@ -622,6 +698,9 @@ def director_preview(pid: str, seg_id: str, *, model: str | None = None, fix_pla
                                           "mute_reason": "参考片段默认静音，台词按导演说明生成"} if clip else None,
                       "source_range": [segment["source_start"], segment["source_end"]], **mapping, "warnings": warnings,
                       "created": time.strftime("%H:%M:%S")}
+            if provider:
+                record.update(frozen_channel, warnings=[*warnings, *channel_notes],
+                              **video_channels.billing(provider, duration, duration if clip_info else 0))
             if fix_binding:
                 record['fix_plan_binding'] = fix_binding
             def save(current):
@@ -722,6 +801,7 @@ def _start_generate(pid: str, tid: str, rev: str, *, resubmitting: bool = False)
         frozen = d / run["package"] / "review" / "jimmy-job.json"
         run_dir = d / run["run_dir"]
         _check_frozen(frozen, run["job_sha256"])
+        channel_args = _channel_args(pid, run)
         store.update(pid, lambda x: _find_run(x, tid, rev).update(
             state="running", retryable=False, upload_retry_active=True, upload_retries=0,
             previous_errors=run.get("previous_errors", [])))
@@ -741,7 +821,7 @@ def _start_generate(pid: str, tid: str, rev: str, *, resubmitting: bool = False)
                     try:
                         _call([str(_script("jimmy_cli.py")), "generate", "--job", str(frozen),
                                "--output-root", str(run_dir.parent), "--env-file", str(config.jimmy_env_file()),
-                               "--timeout", "3600"], frozen.parent, timeout=3900)
+                               "--timeout", "3600", *channel_args], frozen.parent, timeout=3900)
                     except Exception as exc:
                         error = exc
                     child = _video_child(run_dir, tid)
@@ -815,8 +895,8 @@ def _confirm_locked(pid: str, tid: str, rev: str, job_sha256: str) -> dict:
     if run.get("kind") == "director":
         current_task = next((s for s in (data.get("director") or {}).get("segments", []) if s.get("id") == tid), {})
     verify_preview_current(data, current_task, run, d)
-    if not config.jimmy_configured():
-        raise BridgeError("还没填三方渠道 Key：点右上角“设置”，在第一栏填写")
+    if not _channel_args(pid, run) and not config.jimmy_configured():
+        raise BridgeError("还没填三方渠道 Key：点右上角“设置”，在“生视频模型”里填写")
     review = d / run["package"] / "review"
     _call([str(_script("chain5_package.py")), "verify", "--output", str(review)], review)
     preview_raw = (review / "jimmy-job.preview.json").read_bytes()
@@ -840,7 +920,7 @@ def _confirm_locked(pid: str, tid: str, rev: str, job_sha256: str) -> dict:
             fix_plan.mark_video_started(x, tid, r['fix_plan_binding'], rev, d)
         r.update(state="submitting", run_dir=f"jimmy-runs/{run['job_id']}", confirmed_at=time.strftime("%H:%M:%S"), submitted_at=time.time())
     store.update(pid, fn)
-    store.log(pid, f"{tid} {rev} 已确认，交给三方渠道生成（{run['model']}，计费约 {run['billing_seconds']}s）")
+    store.log(pid, f"{tid} {rev} 已确认，交给{run.get('channel_label') or '三方渠道'}生成（{run['model']}，计费约 {run['billing_seconds']}s）")
 
     _start_generate(pid, tid, rev)
     return {"ok": True}
@@ -893,6 +973,7 @@ def resume(pid: str, tid: str, rev: str, *, _automatic: bool = False, _recover: 
         child = _video_child(run_dir, tid)
         if not child:
             raise BridgeError("这次生成还没有本地运行记录")
+        channel_args = _channel_args(pid, run)
         remote = child.get("jimmy_task_id") or run.get("remote_task_id")
         remote_query.cancel(_query_key(pid, key))
         retry = dict(run.get("query_retry") or {})
@@ -906,10 +987,10 @@ def resume(pid: str, tid: str, rev: str, *, _automatic: bool = False, _recover: 
                 if remote and _recover:
                     _call([str(_script("jimmy_cli.py")), "recover-task-id", "--run", str(run_dir),
                            "--task-id", tid, "--remote-task-id", str(remote),
-                           "--env-file", str(config.jimmy_env_file())], run_dir)
+                           "--env-file", str(config.jimmy_env_file()), *channel_args], run_dir)
                 timeout = max(1, min(3600, int(retry.get("started_at", time.time()) + remote_query.MAX_AGE - time.time()))) if _automatic else 3600
                 _call([str(_script("jimmy_cli.py")), "resume", "--run", str(run_dir), "--env-file",
-                       str(config.jimmy_env_file()), "--timeout", str(timeout)], run_dir, timeout=timeout+60)
+                       str(config.jimmy_env_file()), "--timeout", str(timeout), *channel_args], run_dir, timeout=timeout+60)
             except Exception as exc:
                 # A transport failure in recover/resume itself may leave an older
                 # submitted state on disk. Preserve it as query evidence, never submit.
@@ -943,7 +1024,8 @@ def recover(pid: str, tid: str, rev: str, remote_task_id: str) -> dict:
         run = _find_run(store.load(pid), tid, rev)
         run_dir = store.project_dir(pid) / run["run_dir"]
         _call([str(_script("jimmy_cli.py")), "recover-task-id", "--run", str(run_dir), "--task-id", tid,
-               "--remote-task-id", remote_task_id.strip(), "--env-file", str(config.jimmy_env_file())], run_dir)
+               "--remote-task-id", remote_task_id.strip(), "--env-file", str(config.jimmy_env_file()),
+               *_channel_args(pid, run)], run_dir)
         return resume(pid, tid, rev, _recover=False)
 
 

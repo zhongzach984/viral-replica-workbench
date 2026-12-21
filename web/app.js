@@ -131,7 +131,7 @@ function targetSeconds(t) {
   return t.kind==='speaker' && Number.isFinite(est) && est>source+1 ? est : source>0 ? source : Number(t.duration || 0);
 }
 const IMAGE_MODELS = ["gpt-image-2", "nano-banana-2", "nano-banana-2.1", "nano-banana-pro", "nano-banana"];
-const REMOTE_STATUS_LABELS = {completed:'已完成',in_progress:'生成中',failed:'失败',queued:'排队中'};
+const REMOTE_STATUS_LABELS = {completed:'已完成',in_progress:'生成中',failed:'失败',queued:'排队中',running:'生成中',rejected:'平台未接受'};
 
 // Generated HTML is cached separately from live DOM (open/value are user state).
 function sceneEditorEnabled() { return !!P?.scene_cast || Object.hasOwn(P?.replacements || {}, 'scene_plan'); }
@@ -326,8 +326,8 @@ function imageUsage(rec) { return rec?.usage ? `<p class="hint">${tokenUsageText
 function imageRecovery(rec) { return rec.channel === 'official' && !rec.result ? '<p class="hint">官方生图没有可恢复的远端任务，请重新确认生图</p>' : `<button class="small ghost" data-imgresume="${esc(rec.id)}">${rec.state === 'query_pending' ? '再查一次' : '恢复'}</button>`; }
 function queryRetryHtml(record, image = false) {
   if(!record?.query_retry)return '';
-  const text = record.query_retry.exhausted ? '三方渠道一直查不到结果，任务可能还在生成'
-    : `生成中 · 三方渠道暂时连不上，正在自动重新查询（已重试 ${record.query_retry.attempts || 0} 次）`;
+  const text = record.query_retry.exhausted ? (record.channel_label || '三方渠道')+'一直查不到结果，任务可能还在生成'
+    : `生成中 · ${record.channel_label || '三方渠道'}暂时连不上，正在自动重新查询（已重试 ${record.query_retry.attempts || 0} 次）`;
   return `<p class="hint" role="status" data-query-retry>${esc(text)}</p>${image && record.query_retry.exhausted ? imageRecovery(record) : ''}`;
 }
 
@@ -342,8 +342,10 @@ function routeFor(step) {
   };
   return read(step);
 }
+function videoChannelName(run) {return run?.channel_label || '三方渠道';}
 function routeName(route = {}) {
   const channel=route.channel || '', provider=STATUS?.providers?.[channel];
+  if(channel!=='third_party' && STATUS?.video_channels?.[channel])return `${STATUS.video_channels[channel].label} · ${route.model || '未配置'}`;
   if(provider?.model===route.model && provider?.label?.includes(' · '))return providerLabel(channel,provider);
   const names={openai:'官方',official:'官方',jimmy:'三方渠道',third_party:'三方渠道'};
   const label=providerLabel(channel,provider);
@@ -610,7 +612,7 @@ async function boot() {
   const sel = $("#projectSelect");
   projectList=list;renderProjectOptions();
   if (!list.length) { P = null; S = null; $("#emptyState").hidden = false; $("#workspace").hidden = true; clearTimeout(pollTimer); return; }
-  if (!STATUS.jimmy && !STATUS.providers?.openai?.ready) setTimeout(() => { toast("第一次使用：先在设置里填三方渠道 Key"); openSettings(); }, 400);
+  if (!STATUS.jimmy && !STATUS.providers?.openai?.ready && !Object.values(STATUS.video_channels || {}).some(c=>c.ready)) setTimeout(() => { toast("第一次使用：先在设置里填三方渠道 Key"); openSettings(); }, 400);
   const last = storeGet("vrc.project");
   const pick = list.find((p) => p.id === last) ? last : list[0].id;
   sel.value = pick;
@@ -621,6 +623,7 @@ function renderStatus() {
   const pills = [
     [s.ffmpeg, "FFmpeg"], [s.asr, s.asr ? (s.asr_engines || []).join(" + ") : "未装转录模型"], [s.jimmy, s.jimmy ? "三方渠道 Key" : "未填三方渠道 Key"],
     ...Object.entries(s.providers).map(([k, v]) => [v.ready, providerLabel(k,v).split("（")[0]]),
+    ...Object.entries(s.video_channels || {}).filter(([k, v]) => k !== 'third_party' && v.ready).map(([, v]) => [true, `生视频 · ${v.label}`]),
   ];
   const rt = s.runtime || {};
   pills.push([rt.running_in_venv, rt.running_in_venv ? `依赖在工作台内 · ${rt.runtime_mb} MB` : "未用工作台环境（先运行 install.sh）"]);
@@ -2775,7 +2778,7 @@ async function directorVideoAction(action,id,extra={},options={}){
   const validConfirmation=()=>action!=='confirm' || validFixVideo(id,{rec:P.runs?.[id]?.find(r=>r.rev===extra.rev)});
   if(!validConfirmation())return;
   if(['preview','confirm'].includes(action) && warnUnsavedCasting()){directorErrors.set(pid,{message:CASTING_UNSAVED_MESSAGE,videoAction:action,segment_id:id,extra});return;}
-  if(action==='confirm' && !options.confirmed && !await pageConfirm('确认生成（付费）？这会提交 1 个三方渠道任务。'))return;
+  if(action==='confirm' && !options.confirmed && !await pageConfirm('确认生成（付费）？这会提交 1 个付费任务。'))return;
   if(!validConfirmation())return;
   // Save the visible prompt before packaging it. An error keeps the draft intact.
   if(action==='preview' && directorDraft().dirty){await directorAction('save');if(P?.id!==pid || directorErrors.has(pid))return;}
@@ -4602,9 +4605,9 @@ function renderRuns(t) {
       ${actionComparisonHtml(pending.action_comparison,t)}
       ${t.blank_captions === true ? captionResidueHtml(pending.caption_residue) : ''}
       <pre>${esc(task.prompt)}</pre>
-      <details data-detail-key="preview-job"><summary>完整任务单（三方渠道请求） · sha256 ${esc(pending.job_sha256.slice(0, 12))}…</summary><pre>${esc(JSON.stringify(pending.preview, null, 2))}</pre></details>
+      <details data-detail-key="preview-job"><summary>完整任务单（${esc(videoChannelName(pending))}请求） · sha256 ${esc(pending.job_sha256.slice(0, 12))}…</summary><pre>${esc(JSON.stringify(pending.preview, null, 2))}</pre></details>
       <div class="row end"><button class="ghost" data-cancel="${t.id}" data-rev="${pending.rev}">取消</button>
-        <button class="pay" data-confirm="${t.id}" data-rev="${pending.rev}" data-sha="${pending.job_sha256}">确认生成（付费，提交 1 个三方渠道任务）</button></div></div>`;
+        <button class="pay" data-confirm="${t.id}" data-rev="${pending.rev}" data-sha="${pending.job_sha256}">确认生成（付费，提交 1 个${esc(videoChannelName(pending))}任务）</button></div></div>`;
   }
   if (job?.state === "error" && !runs.some(r=>r.query_retry && job === P.jobs?.[`gen:${t.id}:${r.rev}`])) html += `<p class="hint" style="color:var(--pay)">上次执行出错：${esc(publicText(job.error))}</p>`;
   if (done.length) {
@@ -4619,13 +4622,13 @@ function renderRuns(t) {
       ${speechDelayHtml(r)}
       ${r.error ? `<div class="hint" style="color:var(--pay)">${esc(publicText(r.error))}</div>` : ""}
       ${r.state === "failed" && r.superseded_by ? `<div class="hint">已被 ${esc(r.superseded_by)} 取代，这次失败不影响成片</div>` : ""}
-      ${r.state === "failed" && !r.superseded_by && !r.remote_task_id ? `<div class="hint">${r.retryable ? "还没在三方渠道创建任务，没有产生视频费用；检查网络/Key 后可使用原确认任务重新提交。重新提交成功创建任务后会正常计费。" : "无法确认是否已经创建远端任务，可能已经扣费；请用刷新/恢复，或填写远端任务 ID 恢复。"}</div>` : ""}
-      ${r.state === "unknown" ? `<div class="hint">提交请求发出后没收到结果，可能已经扣费。不要重复提交：到三方渠道后台找到这次任务 ID 填进来恢复。</div>` : ""}
+      ${r.state === "failed" && !r.superseded_by && !r.remote_task_id ? `<div class="hint">${r.remote_status === 'rejected' ? '平台没有接受这个任务，没有创建。按上面的原因改好后，重新生成预览。' : r.retryable ? "还没在"+esc(videoChannelName(r))+"创建任务，没有产生视频费用；检查网络/Key 后可使用原确认任务重新提交。重新提交成功创建任务后会正常计费。" : "无法确认是否已经创建远端任务，可能已经扣费；请用刷新/恢复，或填写远端任务 ID 恢复。"}</div>` : ""}
+      ${r.state === "unknown" ? `<div class="hint">提交请求发出后没收到结果，可能已经扣费。不要重复提交：到${esc(videoChannelName(r))}后台找到这次任务 ID 填进来恢复。</div>` : ""}
       <div class="row" style="margin:6px 0 0;flex-wrap:wrap">
         ${r.state === "completed" ? `<button class="small ghost" data-choose="${t.id}" data-rev="${r.rev}">选用这一版</button>` : ""}
         ${r.state === "failed" && !r.superseded_by && r.retryable ? `<button class="small ghost" data-resubmit="${t.id}" data-rev="${r.rev}">重新提交（上次没有扣费）</button>` : ""}
-        ${!(r.state === "failed" && r.superseded_by) && ((["running", "submitting", "failed", "query_pending"].includes(r.state) && r.remote_task_id) || (r.state === "failed" && !r.retryable)) ? `<button class="small ghost" data-resume="${t.id}" data-rev="${r.rev}">${r.state === 'query_pending' ? '再查一次' : '刷新/恢复'}</button>` : ""}
-        ${!(r.state === "failed" && r.superseded_by) && (r.state === "unknown" || (!r.remote_task_id && ((r.state === "failed" && !r.retryable) || (r.phase === "create_started" && P.jobs?.[`gen:${t.id}:${r.rev}`]?.state !== "running")))) ? `<button class="small ghost" data-recover="${t.id}" data-rev="${r.rev}">填写远端任务 ID 恢复</button>` : ""}
+        ${!(r.state === "failed" && r.superseded_by) && ((["running", "submitting", "failed", "query_pending"].includes(r.state) && r.remote_task_id) || (r.state === "failed" && !r.retryable && r.remote_status !== "rejected")) ? `<button class="small ghost" data-resume="${t.id}" data-rev="${r.rev}">${r.state === 'query_pending' ? '再查一次' : '刷新/恢复'}</button>` : ""}
+        ${!(r.state === "failed" && r.superseded_by) && (r.state === "unknown" || (!r.remote_task_id && ((r.state === "failed" && !r.retryable && r.remote_status !== "rejected") || (r.phase === "create_started" && P.jobs?.[`gen:${t.id}:${r.rev}`]?.state !== "running")))) ? `<button class="small ghost" data-recover="${t.id}" data-rev="${r.rev}">填写远端任务 ID 恢复</button>` : ""}
       </div></div>`).join("")}</div>`;
   }
   if (imgs.length) {
@@ -4859,7 +4862,8 @@ async function resumeImage(iid) {
 
 // ---------- settings ----------
 const SETTINGS_CHANNELS = ['openai','jimmy','deepseek','doubao','custom'];
-const SETTINGS_KEY_NAMES = {openai:'官方 OpenAI',jimmy:'三方渠道',deepseek:'DeepSeek',doubao:'豆包',custom:'自定义渠道'};
+const SETTINGS_VIDEO_CHANNELS = ['fal','ark','kling','minimax','video_custom'];
+const SETTINGS_KEY_NAMES = {openai:'官方 OpenAI',jimmy:'三方渠道',deepseek:'DeepSeek',doubao:'豆包',custom:'自定义渠道',fal:'fal',ark:'Seedance 官方',kling:'可灵',minimax:'MiniMax',video_custom:'自定义平台'};
 let settingsDraft = null;
 const settingsKeyDrafts = new Map(), settingsKeyEditors = new Set();
 function keyChannel(channel) {channel=channel.split(':')[0];return {official:'openai',third_party:'jimmy'}[channel] || channel;}
@@ -4876,7 +4880,7 @@ function settingsOptions(s,kind) {
     for(const step of ['storyboard_image','camera_image']){const {route,quality}=settingsImageChoice(s,step);custom(route,quality);}
     return options;
   }
-  if(kind==='video')return [['third_party','三方渠道 · Seedance 2.0 mini']];
+  if(kind==='video')return [['third_party','三方渠道 · Seedance 2.0 mini'],...SETTINGS_VIDEO_CHANNELS.filter(channel=>s._video_channels?.[channel]).map(channel=>[channel,`${s._video_channels[channel].label}${s[channel.toUpperCase()+'_MODEL'] ? ' · '+s[channel.toUpperCase()+'_MODEL'] : ''}`])];
   return SETTINGS_CHANNELS.map(channel=>{
     const provider=s._providers?.[channel],model=s[channel==='jimmy' ? 'JIMMY_LLM_MODEL' : channel.toUpperCase()+'_MODEL'];
     let label=providerLabel(channel,provider || {label:SETTINGS_KEY_NAMES[channel]});
@@ -4927,10 +4931,10 @@ function settingsRoutes(s) {
     return `<div class="field"><label for="setting-${key}">${title}</label><select id="setting-${key}" ${image?`data-image-route="${step}"`:`name="${key}"`}>${options.map(([v,l])=>`<option value="${esc(v)}" ${v===selected ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${image?`<input type="hidden" name="${key}" value="${esc(choice.route)}"><input type="hidden" name="${step.toUpperCase()}_QUALITY" value="${esc(choice.quality)}">`:''}</div>`;
   }).join('');
 }
-function connectionButton(channel) {return `<p><button type="button" class="small ghost" data-test-channel="${channel}">测试连接</button> <span class="hint">会产生极少量费用（使用已保存的配置）</span> <span data-connection-result="${channel}" role="status"></span></p>`;}
+function connectionButton(channel) {return `<p><button type="button" class="small ghost" data-test-channel="${channel}">测试连接</button> <span class="hint">${SETTINGS_VIDEO_CHANNELS.includes(channel) ? '免费，只检查地址和 Key，不会生成视频（使用已保存的配置）' : '会产生极少量费用（使用已保存的配置）'}</span> <span data-connection-result="${channel}" role="status"></span></p>`;}
 async function testChannel(channel,button) {
   const result=$(`[data-connection-result="${channel}"]`);button.disabled=true;result.textContent='测试中…';
-  try {const r=await api('POST','settings/test-connection',{channel});result.textContent=`${r.status || '网络失败'} · ${r.elapsed_ms ?? 0} ms`;}
+  try {const r=await api('POST','settings/test-connection',{channel});result.textContent=`${r.status || '网络失败'} · ${r.elapsed_ms ?? 0} ms`;result.title=r.detail || '';}
   catch(error){result.textContent=publicText(error.message);}
   finally {button.disabled=false;}
 }
@@ -4940,13 +4944,16 @@ function settingsKeyHtml(channel) {
     ${!filled || editing ? `<label class="field" for="setting-${keyField(channel)}"><span>${name} Key</span><input id="setting-${keyField(channel)}" name="${keyField(channel)}" type="password" autocomplete="new-password" value="${esc(settingsKeyDrafts.get(channel) || '')}" placeholder="${filled ? '粘贴新 Key（留空保持不变）' : '粘贴 '+name+' Key'}"></label><p class="hint">${filled ? '留空保持已保存的 Key 不变。' : channel==='openai' ? '推理和生图共用这个 Key，填一次后保存即可。' : channel==='jimmy' ? '推理、生图和视频共用这个 Key，填一次后保存即可。' : '填入这个渠道的 Key 后保存即可。'}</p>` : ''}</div>`;
 }
 function renderSettingsKeys() {
-  for(const channel of SETTINGS_CHANNELS){const input=$(`[name="${keyField(channel)}"]`);if(input)settingsKeyDrafts.set(channel,input.value);}
+  for(const channel of [...SETTINGS_CHANNELS,...SETTINGS_VIDEO_CHANNELS]){const input=$(`[name="${keyField(channel)}"]`);if(input)settingsKeyDrafts.set(channel,input.value);}
   const used=new Set();
   for(const kind of ['reason','image','video']) {
     const channel=keyChannel($(`[data-model-card="${kind}"]`).value),box=$(`[data-card-key="${kind}"]`);
     box.innerHTML=used.has(channel) ? `<p class="hint">✓ 和上面用的是同一个 ${SETTINGS_KEY_NAMES[channel]} Key，不用再填</p>` : settingsKeyHtml(channel);
     used.add(channel);
   }
+  const video=$('[data-model-card="video"]').value;
+  for(const box of $$('[data-video-fields]'))box.hidden=box.dataset.videoFields!==video;
+  const storage=$('#settingsStorage');if(storage)storage.hidden=!['ark','kling','video_custom'].includes(video);
   $('#settingsOtherKeys').innerHTML=SETTINGS_CHANNELS.filter(channel=>!used.has(channel)).map(settingsKeyHtml).join('');
   for(const select of $$('[data-model-card]')) {
     const selected=select.value;
@@ -4977,13 +4984,19 @@ async function checkLocalModels(button) {
   catch(error){box.textContent='不可用：'+publicText(error.message);}
   finally {button.disabled=false;button.textContent='检查本地模型';}
 }
+function prettyJson(text) {try{return text?JSON.stringify(JSON.parse(text),null,2):'';}catch{return text || '';}}
 async function openSettings() {
   const s = await api('GET','settings');settingsDraft=s;settingsKeyDrafts.clear();settingsKeyEditors.clear();
   const f=(key,label)=>`<div class="field"><label for="setting-${key}">${label}</label><input id="setting-${key}" name="${key}" type="text" value="${esc(s[key] || '')}"></div>`;
+  const secret=(key,label)=>`<div class="field"><label for="setting-${key}">${label}${s[key]?'（已填，留空不变）':''}</label><input id="setting-${key}" name="${key}" type="password" autocomplete="new-password" value=""></div>`;
   const rt=STATUS?.runtime || {};
   const card=(kind,title,hint,route)=>{
+    const videoFields=kind!=='video'?'':SETTINGS_VIDEO_CHANNELS.map(channel=>{
+      const key=channel.toUpperCase(),info=s._video_channels?.[channel];if(!info)return '';
+      return `<div data-video-fields="${channel}" hidden><p class="hint">${esc(info.hint)}</p>${f(key+'_MODEL','模型')}${f(key+'_BASE_URL','Base URL')}${f(key+'_RESOLUTION','清晰度')}${channel==='video_custom'?`<div class="field"><label for="setting-VIDEO_CUSTOM_SPEC">接口说明（JSON）</label><textarea id="setting-VIDEO_CUSTOM_SPEC" name="VIDEO_CUSTOM_SPEC" rows="14" spellcheck="false" class="mono">${esc(prettyJson(s.VIDEO_CUSTOM_SPEC))}</textarea><p><button type="button" class="small ghost" data-video-example>填入示例</button> <span class="hint">按平台文档改字段名；Key 写成 {key}，不要把真实 Key 写在这里</span></p></div>`:''}</div>`;
+    }).join('')+`<details id="settingsStorage" hidden ${s.S3_ENDPOINT?'open':''}><summary>对象存储（平台只收公网链接时要填）</summary><p class="hint">参考视频先传到你自己的存储桶，再给平台一个 24 小时有效的私密链接。支持 S3 兼容的服务：AWS S3、Cloudflare R2、阿里云 OSS、火山 TOS 等。文件不会自动删除，建议给 viral-replica/ 目录设置自动过期。</p>${f('S3_ENDPOINT','地址（例如 https://s3.us-west-2.amazonaws.com）')}${f('S3_REGION','区域（R2 填 auto）')}${f('S3_BUCKET','桶名')}<div class="field"><label for="setting-S3_ADDRESSING">访问方式</label><select id="setting-S3_ADDRESSING" name="S3_ADDRESSING"><option value="virtual" ${s.S3_ADDRESSING!=='path'?'selected':''}>桶名在域名里（默认）</option><option value="path" ${s.S3_ADDRESSING==='path'?'selected':''}>桶名在路径里（MinIO 等）</option></select></div>${secret('S3_ACCESS_KEY_ID','Access Key ID')}${secret('S3_SECRET_ACCESS_KEY','Secret Access Key')}</details>`;
     const selected=kind==='image'?settingsImageChoice(s,'storyboard_image').value:String(s[route] || (kind==='reason'?'openai':'third_party')).split(':')[0];
-    return `<section class="settings-model-card"><h3>${title}</h3><p class="hint">${hint}</p><label class="field" for="model-card-${kind}"><span>用哪个</span><select id="model-card-${kind}" data-model-card="${kind}">${settingsOptions(s,kind).map(([value,label])=>`<option value="${esc(value)}" ${value===selected ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>${kind==='video' ? '<p class="hint">以后接入即梦官方、火山等渠道会出现在这里</p>' : ''}<div data-card-key="${kind}"></div></section>`;
+    return `<section class="settings-model-card"><h3>${title}</h3><p class="hint">${hint}</p><label class="field" for="model-card-${kind}"><span>用哪个</span><select id="model-card-${kind}" data-model-card="${kind}">${settingsOptions(s,kind).map(([value,label])=>`<option value="${esc(value)}" ${value===selected ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label><div data-card-key="${kind}"></div>${videoFields}</section>`;
   };
   $('#settingsFields').innerHTML=`${card('reason','推理模型','拆解、写脚本、改写台词、安全检查都用它','ROUTE_ANALYSIS')}
     ${card('image','生图模型','生成新分镜图，包括按格改图和批量裂变。费用按实测估算，参考图越多越贵。','ROUTE_STORYBOARD_IMAGE')}${card('video','生视频模型','生成分段视频','ROUTE_VIDEO')}
@@ -5029,6 +5042,11 @@ function bindDrop(label, input, handler) {
 
 document.addEventListener("click", async (e) => {
   if(storyboardLightboxClick(e))return;
+  if(e.target.closest('[data-video-example]')?.hasAttribute?.('data-video-example')) {
+    const box=$('#setting-VIDEO_CUSTOM_SPEC');
+    if(!box.value.trim() || confirm('用示例替换现在的接口说明？'))box.value=JSON.stringify(settingsDraft._video_example,null,2);
+    return;
+  }
   const settingsAction=e.target.closest('[data-change-key], [data-installation-toggle], [data-local-models], [data-clear-route]');
   if(settingsAction && ['data-change-key','data-installation-toggle','data-local-models','data-clear-route'].some(attr=>settingsAction.hasAttribute?.(attr))) {
     e.preventDefault();
@@ -5246,7 +5264,7 @@ document.addEventListener("click", async (e) => {
     return previewTask(d.preview, el);
   }
   if (d.confirm) {
-    if (!await pageConfirm(`确认提交 ${d.confirm} ${d.rev} 到 三方渠道？这会产生费用。`)) return;
+    if (!await pageConfirm(`确认提交 ${d.confirm} ${d.rev} ？这会产生费用。`)) return;
     await guard(() => api("POST", `projects/${P.id}/tasks/${d.confirm}/confirm`, { rev: d.rev, job_sha256: d.sha }), "已提交，正在生成"); return refresh();
   }
   if (d.cancel) { await guard(() => api("POST", `projects/${P.id}/tasks/${d.cancel}/cancel`, { rev: d.rev })); return refresh(); }
@@ -5254,7 +5272,7 @@ document.addEventListener("click", async (e) => {
   if (d.resume) { await guard(() => api("POST", `projects/${P.id}/tasks/${d.resume}/resume`, { rev: d.rev }), "正在恢复"); return refresh(); }
   if (d.resubmit) { await guard(() => api("POST", `projects/${P.id}/tasks/${d.resubmit}/resubmit`, { rev: d.rev }), "正在重新提交"); return refresh(); }
   if (d.recover) {
-    const id = prompt("填写三方渠道后台里这次任务的远端 task_id（不会重新创建付费任务）"); if (!id) return;
+    const id = prompt("填写平台后台里这次任务的远端 task_id（不会重新创建付费任务）"); if (!id) return;
     await guard(() => api("POST", `projects/${P.id}/tasks/${d.recover}/recover`, { rev: d.rev, remote_task_id: id }), "已关联，正在查询"); return refresh();
   }
   if (d.doc) {

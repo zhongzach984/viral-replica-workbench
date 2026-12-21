@@ -123,6 +123,10 @@ def _billing(data, sid):
     row = director.get_segment(data, sid)
     route = gateway.routes.resolve('video', data)
     seconds = row['duration']
+    if route.get('channel', 'third_party') != 'third_party':
+        from . import config, video_channels
+        spec = video_channels.build(route['channel'], config.load(), route['model'])
+        return video_channels.billing(spec, seconds, 0)['billing_seconds']
     return seconds + (seconds if row['mode'] == 'video' and route['model'] == jimmy_bridge.MINI_VIDEO else 0)
 
 

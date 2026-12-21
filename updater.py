@@ -21,7 +21,8 @@ import urllib.request
 import uuid
 import zipfile
 
-REPOSITORY = 'alyunzhangu/viral-replica-workbench'
+# This fork has its own releases; upstream updates would overwrite the video channels.
+REPOSITORY = 'zhongzach984/viral-replica-workbench'
 MANIFEST = 'code-update.json'
 MAX_DOWNLOAD = 100 * 1024 * 1024
 MAX_EXPANDED = 200 * 1024 * 1024

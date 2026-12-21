@@ -63,9 +63,11 @@ DEFAULTS = {
 }
 # Import after DEFAULTS exists; gateway routing imports config lazily at runtime.
 from .gateway.routes import DEFAULT_ROUTES
+from . import video_channels
+DEFAULTS.update(video_channels.DEFAULTS)
 DEFAULTS.update({'ROUTE_' + step.upper(): route for step, route in DEFAULT_ROUTES.items()})
 
-SECRET_KEYS = {"OPENAI_API_KEY", "JIMMY_API_KEY", "DOUBAO_API_KEY", "DEEPSEEK_API_KEY", "CUSTOM_API_KEY"}
+SECRET_KEYS = {"OPENAI_API_KEY", "JIMMY_API_KEY", "DOUBAO_API_KEY", "DEEPSEEK_API_KEY", "CUSTOM_API_KEY"} | video_channels.SECRET_KEYS
 
 _lock = threading.Lock()
 
@@ -134,6 +136,8 @@ def public_view() -> dict:
     view["_jimmy_configured"] = jimmy_configured()
     from . import gateway
     view["_providers"] = gateway.channels()
+    view["_video_channels"] = gateway.video_list()
+    view["_video_example"] = video_channels.EXAMPLE
     view["_routes"] = gateway.routes.public_routes()
     view["_route_fallback_reason"] = '' if values.get('OPENAI_API_KEY') else '官方 Key 未配置，官方默认路由暂时使用现有三方渠道 / DeepSeek 配置。'
     return view
@@ -141,6 +145,8 @@ def public_view() -> dict:
 
 def save(updates: dict[str, str]) -> None:
     """Persist edits. Secret fields left blank or masked keep their old value."""
+    updates = dict(updates)
+    video_channels.normalize(updates)
     with _lock:
         current = _with_defaults(_parse(ENV_FILE))
         for key, value in updates.items():

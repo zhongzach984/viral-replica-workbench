@@ -18,7 +18,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from config import DEFAULT_ENV_FILE, load_settings  # noqa: E402
+import video_provider  # noqa: E402
+from config import DEFAULT_ENV_FILE, _parse_env, load_settings  # noqa: E402
 from jimmy_file_upload import JimmyFileUploader  # noqa: E402
 from jimmy_submit import (  # noqa: E402
     COMPLETED,
@@ -86,6 +87,13 @@ def _validate_https_url(value: Any, path: str) -> str:
     ):
         _fail(path, "must be an absolute HTTPS URL")
     return url
+
+
+def _uploaded_url(value: Any, path: str) -> str:
+    """Public HTTPS, or this computer itself when the user runs a local gateway."""
+    if isinstance(value, str) and value.startswith("http://") and video_provider.is_loopback(value):
+        return value
+    return _validate_https_url(value, path)
 
 
 def _validate_media(
@@ -387,14 +395,18 @@ class MediaResolver:
         files = cache["files"]
         cached = files.get(digest)
         if isinstance(cached, dict):
-            url = _validate_https_url(cached.get("url"), f"uploads.json.files.{digest}.url")
+            url = _uploaded_url(cached.get("url"), f"uploads.json.files.{digest}.url")
             self._memory_urls[digest] = url
             return url
 
         uploaded = self.uploader.upload(path)
         if not isinstance(uploaded, dict):
             raise JobValidationError("Jimmy upload response must be an object")
-        url = _validate_https_url(uploaded.get("url"), "upload.url")
+        url = uploaded.get("url")
+        if isinstance(url, str) and url.startswith(video_provider.INLINE_PREFIX):
+            self._memory_urls[digest] = url  # sent inside the request; nothing was uploaded
+            return url
+        url = _uploaded_url(url, "upload.url")
         record = {
             "sha256": digest,
             "url": url,
@@ -623,6 +635,13 @@ class JobRunner:
             self._save_state(job, state, stores, run_dir)
             try:
                 remote_task_id = self.client.create_video(request_body)
+            except video_provider.SubmissionRejected as exc:
+                # A definite refusal: no task exists, so there is nothing to recover.
+                child["phase"] = "failed"
+                child["status"] = "rejected"
+                child["error"] = _error_summary(exc)
+                self._save_state(job, state, stores, run_dir)
+                continue
             except Exception as exc:
                 child["phase"] = "submission_outcome_unknown"
                 child["status"] = "submission_outcome_unknown"
@@ -661,9 +680,11 @@ class JobRunner:
                     status = str(data.get("status", "")).lower()
                     child["status"] = status
                     if status in COMPLETED:
-                        video_url = _extract_video_url(data)
+                        video_url = getattr(self.client, "extract_video_url", _extract_video_url)(data)
                         output_path = run_dir / "results" / f"video-{task['id']}.mp4"
                         self.client.download_video(video_url, output_path)
+                        if hasattr(self.client, "finish_download"):
+                            self.client.finish_download(output_path, child["request"])
                         child["phase"] = "completed"
                         child["video_url"] = video_url
                         child["local_path"] = str(output_path)
@@ -780,7 +801,18 @@ def print_job_preview(job: dict[str, Any]) -> None:
         print(task["prompt"])
 
 
-def _build_runner(env_file: Path) -> JobRunner:
+def _provider(args: argparse.Namespace) -> tuple[Any, Any]:
+    env = _parse_env(args.env_file)
+    spec, key = video_provider.load(args.provider, env)
+    # This process runs exactly one job; the channel's own limits were checked at preview.
+    AUDIO_REFERENCE_MODELS.add(spec["model"])
+    return video_provider.ProviderClient(spec, key), video_provider.ProviderUploader(spec, key, env)
+
+
+def _build_runner(env_file: Path, args: argparse.Namespace | None = None) -> JobRunner:
+    if getattr(args, "provider", None):
+        client, uploader = _provider(args)
+        return JobRunner(client, uploader=uploader, polling_interval=args.poll_interval)
     settings = load_settings(env_file)
     settings.require_jimmy()
     client = JimmyClient(settings.jimmy_api_key, base_url=settings.jimmy_base_url)
@@ -822,16 +854,27 @@ def main() -> int:
     task_parser.add_argument("task_id")
     task_parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
 
+    check_parser = subparsers.add_parser("provider-check", help="Check a configured channel without creating a task.")
+    check_parser.add_argument("--env-file", type=Path, required=True)
+    for channel_parser in (generate_parser, resume_parser, recover_parser, check_parser):
+        channel_parser.add_argument("--provider", type=Path, required=channel_parser is check_parser,
+                                    help="Channel description; omitted means the built-in ViralTok client.")
+        channel_parser.add_argument("--poll-interval", type=float, default=8.0)
+
     args = parser.parse_args()
 
     if args.command == "preview":
         job = load_and_validate_job(args.job)
         print_job_preview(job)
         return 0
+    if args.command == "provider-check":
+        print(json.dumps(_provider(args)[0].check(), ensure_ascii=False))
+        return 0
     if args.command == "generate":
+        # Before validation: the channel decides whether audio references are allowed.
+        runner = _build_runner(args.env_file, args)
         job = load_and_validate_job(args.job)
         print_job_preview(job)
-        runner = _build_runner(args.env_file)
         run_dir = runner.generate(
             args.job,
             output_root=args.output_root,
@@ -841,7 +884,7 @@ def main() -> int:
         print(run_dir)
         return 0
     if args.command == "resume":
-        runner = _build_runner(args.env_file)
+        runner = _build_runner(args.env_file, args)
         run_dir = runner.resume(
             args.run,
             poll=not args.no_poll,
@@ -850,7 +893,7 @@ def main() -> int:
         print(run_dir)
         return 0
     if args.command == "recover-task-id":
-        runner = _build_runner(args.env_file)
+        runner = _build_runner(args.env_file, args)
         run_dir = runner.recover_task_id(args.run, args.task_id, args.remote_task_id)
         print(run_dir)
         return 0

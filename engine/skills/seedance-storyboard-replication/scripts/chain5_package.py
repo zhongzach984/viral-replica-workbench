@@ -217,6 +217,12 @@ def _capabilities(plan: dict[str, Any], base: Path) -> tuple[str, dict[str, Any]
     model = _text(model, "model")
     if model != model.strip():
         _fail("model", "must be exact, without leading/trailing whitespace; the tool will not rename it")
+    if "channel_capabilities" in plan:
+        # A user-configured channel. These limits are settings, not verified vendor facts.
+        caps = plan["channel_capabilities"]
+        if not isinstance(caps, dict) or caps.get("model") != model or not isinstance(caps.get("durations"), list):
+            _fail("channel_capabilities", "must describe the exact chosen model")
+        return model, caps, None
     if model in (DEFAULT_MODEL, DEFAULT_VIDEO_MODEL):
         if "capabilities_path" in plan:
             _fail("capabilities_path", "built-in verified models cannot be overridden by a sidecar")
@@ -541,7 +547,7 @@ def _build(plan_path: Path) -> tuple[bytes, bytes, dict[str, Any]]:
             _fail(where, "conservative policy permits at most one reference video per task")
         if audio_ids and not caps.get("max_reference_audios", 0):
             _fail(where, f"chosen effective_model {model} does not support verified reference audio transport")
-        if audio_ids and model not in {DEFAULT_MODEL, DEFAULT_VIDEO_MODEL}:
+        if audio_ids and "channel_capabilities" not in plan and model not in {DEFAULT_MODEL, DEFAULT_VIDEO_MODEL}:
             _fail(where, "current Jimmy executor only accepts reference audio for exact Mini/Mini-video models; a capability sidecar cannot extend executor transport")
         if len(audio_ids) > min(1, caps.get("max_reference_audios", 0)):
             _fail(where, "local policy permits at most one reference audio per task")
