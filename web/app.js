@@ -766,8 +766,8 @@ function renderAnalysis() {
   const sel = $("#analyzeProvider");
   renderProviderSelect(sel,'analysis');
   updateSendVideo();
-  $("#analyzeBtn").disabled = !P.source || a.status === "running" || P.jobs?.analyze?.state === "running";
-  $("#analyzeBtn").textContent = a.status === "running" ? "拆解中…" : P.breakdown ? "用所选模型重新拆解" : "开始拆解";
+  $("#analyzeBtn").disabled = !P.source || (a.status === "running" && P.jobs?.analyze?.state !== undefined && !["done","error"].includes(P.jobs.analyze.state)) || P.jobs?.analyze?.state === "running";
+  $("#analyzeBtn").textContent = a.status === "running" && P.jobs?.analyze?.state === "running" ? "拆解中…" : P.breakdown ? "用所选模型重新拆解" : "开始拆解";
   const order = ["probe", "transcribe", "boundaries", "overview", "close", "understand", "pack", "storyboard"];
   const steps = a.steps || {};
   const errMsg = operationErrors.get(operationKey("analyze")) || (a.status === "failed" ? (a.error || P.jobs?.analyze?.error) : (["error","failed"].includes(P.jobs?.analyze?.state) ? P.jobs.analyze.error : ""));
@@ -4934,7 +4934,7 @@ function settingsRoutes(s) {
 function connectionButton(channel) {return `<p><button type="button" class="small ghost" data-test-channel="${channel}">测试连接</button> <span class="hint">${SETTINGS_VIDEO_CHANNELS.includes(channel) ? '免费，只检查地址和 Key，不会生成视频（使用已保存的配置）' : '会产生极少量费用（使用已保存的配置）'}</span> <span data-connection-result="${channel}" role="status"></span></p>`;}
 async function testChannel(channel,button) {
   const result=$(`[data-connection-result="${channel}"]`);button.disabled=true;result.textContent='测试中…';
-  try {const r=await api('POST','settings/test-connection',{channel});result.textContent=`${r.status || '网络失败'} · ${r.elapsed_ms ?? 0} ms`;result.title=r.detail || '';}
+  try {const r=await api('POST','settings/test-connection',{channel});result.textContent=`${r.status || '网络失败'} · ${r.elapsed_ms ?? 0} ms`;result.title=r.detail || '';const why=r.models_error || (['可用','连得上，Key 没有被拒绝'].includes(r.status)?'':r.detail);if(why)result.textContent+=` · 平台说明：${why}`;if(r.models)result.textContent+=r.models.length?` · 这个 Key 能用 ${r.models.length} 个模型：${r.models.join('、')}`:' · 这个 Key 没有任何可用模型，请检查它的分组';}
   catch(error){result.textContent=publicText(error.message);}
   finally {button.disabled=false;}
 }

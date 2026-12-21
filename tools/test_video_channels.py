@@ -262,6 +262,22 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(vc.digest(json.loads(frozen)), hashlib.sha256(json.dumps(json.loads(frozen), ensure_ascii=False, sort_keys=True).encode()).hexdigest())
 
 
+class ModelListTests(unittest.TestCase):
+    def test_lists_models_and_hides_the_key(self):
+        import io
+        import urllib.error
+        values = {**config.DEFAULTS, "OPENAI_API_KEY": "sk-secretsecret", "OPENAI_BASE_URL": "https://relay.example/v1"}
+        with patch.object(config, "load", return_value=values), patch("urllib.request.urlopen") as opened:
+            opened.return_value.__enter__.return_value.read.return_value = b'{"data":[{"id":"b"},{"id":"a"}]}'
+            self.assertEqual(gateway.available_models("openai"), {"models": ["a", "b"]})
+            self.assertEqual(opened.call_args.args[0].full_url, "https://relay.example/v1/models")
+            opened.side_effect = urllib.error.HTTPError("u", 401, "", {}, io.BytesIO(b'{"error":{"message":"bad token sk-secretsecret"}}'))
+            answer = gateway.available_models("openai")["models_error"]
+            self.assertIn("HTTP 401", answer)
+            self.assertNotIn("secret", answer)
+        self.assertEqual(gateway.available_models("nope"), {})
+
+
 class TranscriptionDeviceTests(unittest.TestCase):
     def test_missing_gpu_libraries_mean_cpu(self):
         import ctypes

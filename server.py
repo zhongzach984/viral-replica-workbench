@@ -413,7 +413,8 @@ class Handler(BaseHTTPRequestHandler):
                     "default_image_channel": 'official' if config.get('OPENAI_API_KEY') else 'third_party',
                     "openai_image_model": config.get('OPENAI_IMAGE_MODEL') or 'gpt-image-2'}
         if parts == ["settings", "test-connection"] and method == "POST":
-            return gateway.test_connection(self._body_json().get('channel'))
+            channel = self._body_json().get('channel')
+            return {**gateway.test_connection(channel), **gateway.available_models(channel)}
         if parts == ["settings", "local-models"] and method == "GET":
             from console import local_models
             return {"models": local_models.report(config.get('ASR_MODEL') or 'medium')}

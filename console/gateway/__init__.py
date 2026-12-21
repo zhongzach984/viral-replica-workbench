@@ -168,7 +168,7 @@ def video_refresh_all(pid):
 
 
 def test_connection(channel):
-    started = time.monotonic()
+    started,detail = time.monotonic(),''
     if channel in video_channels.PRESETS:
         from .. import jimmy_bridge
         try: result = jimmy_bridge.check_video_channel(channel)
@@ -181,4 +181,32 @@ def test_connection(channel):
     except (GatewayError,ValueError) as exc:
         kind = getattr(exc,'kind',None) or classify(0,str(exc))
         status = {'auth':'key 无效','quota':'额度不足'}.get(kind,'网络失败')
-    return {'status':status,'error_kind':kind,'elapsed_ms':round((time.monotonic()-started)*1000)}
+        from .errors import diagnostic_message
+        detail = (getattr(exc,'error_detail',None) or {}).get('message') or diagnostic_message(getattr(exc,'technical','') or exc)
+    return {'status':status,'detail':detail,'error_kind':kind,'elapsed_ms':round((time.monotonic()-started)*1000)}
+
+
+def available_models(channel):
+    """Free lookup of what this key may use. Relay keys are often limited to one group of models."""
+    import json
+    import urllib.error
+    import urllib.request
+    from .. import llm
+    from .errors import diagnostic_message
+    values = config.load()
+    prefix = 'JIMMY_LLM' if channel == 'jimmy' else channel.upper()
+    base,key = values.get(prefix+'_BASE_URL','').rstrip('/'),values.get(channel.upper()+'_API_KEY','')
+    if channel not in {*config.PROVIDERS,'video_custom'} or not base or not key: return {}
+    if channel == 'video_custom': base = video_channels.engine.check_url(base,'地址')+'/v1'
+    request = urllib.request.Request(base+'/models',headers={'Authorization':'Bearer '+key,'User-Agent':video_channels.engine.USER_AGENT})
+    try:
+        with urllib.request.urlopen(request,timeout=20,context=llm._ssl_context()) as response:
+            data = json.loads(response.read(4_000_000))
+        return {'models':sorted({str(m['id']) for m in data['data'] if isinstance(m,dict) and m.get('id')})[:300]}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(20000).decode('utf-8','replace')
+        try: raw = json.loads(raw)['error']['message']
+        except (ValueError,KeyError,TypeError): pass
+        return {'models_error':f'HTTP {exc.code}：{diagnostic_message(raw)}'}
+    except (OSError,ValueError,KeyError,TypeError):
+        return {}
