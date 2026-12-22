@@ -15,6 +15,7 @@ def label(channel, model=None):
     names = {'openai':'官方','official':'官方','jimmy':'三方渠道','third_party':'三方渠道',
              'third-party':'三方渠道','deepseek':'三方渠道 · DeepSeek','doubao':'三方渠道 · 豆包','custom':'三方渠道 · 自定义'}
     name = video_channels.label(channel,config.load()) if channel in video_channels.PRESETS else names.get(channel,user_message(channel))
+    if channel in {'openai','official'} and not (config.load().get('OPENAI_BASE_URL') or 'https://api.openai.com').startswith('https://api.openai.com'): name = '中转站'
     if model:
         display = 'GPT-5.6 Sol' if model == 'gpt-5.6-sol' else user_message(model)
         return name + ' · ' + display

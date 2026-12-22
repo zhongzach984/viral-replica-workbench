@@ -4874,8 +4874,11 @@ function settingsKeyFilled(s,channel) {
 }
 function settingsOptions(s,kind) {
   if(kind==='image') {
-    const options=[['official:gpt-image-2|auto','官方 · gpt-image-2 · 自动画质（一张约 $0.05）'],['official:gpt-image-2|high','官方 · gpt-image-2 · 高画质（一张约 $0.20，细节更好，更慢）'],['official:gpt-image-2.6-sunburst|high','官方 · gpt-image-2.6 sunburst · 高画质（一张约 $0.08）'],['third_party:gpt-image-2|auto','三方渠道 · gpt-image-2']];
-    const custom=(route,quality)=>{const value=route+'|'+quality;if(!options.some(([v])=>v===value)){const [channel,...model]=route.split(':');options.push([value,`${channel==='official'?'官方':'三方渠道'} · ${imageModelLabel(model.join(':'))} · ${quality==='high'?'高画质':'自动画质'}`]);}};
+    const relay=settingsRelay(s),name=relay?'中转站':'官方',price=text=>relay?'':text;
+    const options=relay?[]:[['official:gpt-image-2|auto','官方 · gpt-image-2 · 自动画质（一张约 $0.05）'],['official:gpt-image-2|high','官方 · gpt-image-2 · 高画质（一张约 $0.20，细节更好，更慢）'],['official:gpt-image-2.6-sunburst|high','官方 · gpt-image-2.6 sunburst · 高画质（一张约 $0.08）']];
+    const custom=(route,quality)=>{const value=route+'|'+quality;if(!options.some(([v])=>v===value)){const [channel,...model]=route.split(':');options.push([value,`${channel==='official'?name:'三方渠道'} · ${imageModelLabel(model.join(':'))} · ${quality==='high'?'高画质':'自动画质'}${price('')}`]);}};
+    if(relay)for(const model of ['gpt-image-2',...(s._image_models || [])])custom('official:'+model,'auto');
+    options.push(['third_party:gpt-image-2|auto','三方渠道 · gpt-image-2']);
     if(s.OPENAI_IMAGE_MODEL && !['gpt-image-2','gpt-image-2.6-sunburst'].includes(s.OPENAI_IMAGE_MODEL))custom('official:'+s.OPENAI_IMAGE_MODEL,'auto');
     for(const step of ['storyboard_image','camera_image']){const {route,quality}=settingsImageChoice(s,step);custom(route,quality);}
     return options;
@@ -4892,6 +4895,7 @@ function settingsOptions(s,kind) {
     return [channel,label];
   });
 }
+function settingsRelay(s) {return !!s.OPENAI_BASE_URL && !/^https:\/\/api\.openai\.com(\/|$)/.test(s.OPENAI_BASE_URL);}
 function settingsImageChoice(s,step) {
   let route=s['ROUTE_'+step.toUpperCase()] || 'official';
   if(!route.includes(':'))route+=':'+ (route==='official'?s.OPENAI_IMAGE_MODEL || 'gpt-image-2':'gpt-image-2');
@@ -4934,7 +4938,13 @@ function settingsRoutes(s) {
 function connectionButton(channel) {return `<p><button type="button" class="small ghost" data-test-channel="${channel}">测试连接</button> <span class="hint">${SETTINGS_VIDEO_CHANNELS.includes(channel) ? '免费，只检查地址和 Key，不会生成视频（使用已保存的配置）' : '会产生极少量费用（使用已保存的配置）'}</span> <span data-connection-result="${channel}" role="status"></span></p>`;}
 async function testChannel(channel,button) {
   const result=$(`[data-connection-result="${channel}"]`);button.disabled=true;result.textContent='测试中…';
-  try {const r=await api('POST','settings/test-connection',{channel});result.textContent=`${r.status || '网络失败'} · ${r.elapsed_ms ?? 0} ms`;result.title=r.detail || '';const why=r.models_error || (['可用','连得上，Key 没有被拒绝'].includes(r.status)?'':r.detail);if(why)result.textContent+=` · 平台说明：${why}`;if(r.models)result.textContent+=r.models.length?` · 这个 Key 能用 ${r.models.length} 个模型：${r.models.join('、')}`:' · 这个 Key 没有任何可用模型，请检查它的分组';}
+  try {const r=await api('POST','settings/test-connection',{channel});
+    if(channel==='openai' && r.models && settingsDraft){
+      // Offer every image model this relay key may use.
+      settingsDraft._image_models=r.models.filter(m=>/image|seedream|banana|flux|imagen|midjourney/i.test(m));
+      const card=$('[data-model-card="image"]'),current=card?.value;
+      if(card){card.innerHTML=settingsOptions(settingsDraft,'image').map(([value,label])=>`<option value="${esc(value)}" ${value===current?'selected':''}>${esc(label)}</option>`).join('');}
+    }result.textContent=`${r.status || '网络失败'} · ${r.elapsed_ms ?? 0} ms`;result.title=r.detail || '';const why=r.models_error || (['可用','连得上，Key 没有被拒绝'].includes(r.status)?'':r.detail);if(why)result.textContent+=` · 平台说明：${why}`;if(r.models)result.textContent+=r.models.length?` · 这个 Key 能用 ${r.models.length} 个模型：${r.models.join('、')}`:' · 这个 Key 没有任何可用模型，请检查它的分组';}
   catch(error){result.textContent=publicText(error.message);}
   finally {button.disabled=false;}
 }

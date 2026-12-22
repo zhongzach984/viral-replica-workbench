@@ -1,11 +1,11 @@
 {
   "format": 1,
   "runtime": 1,
-  "version": "20261222-0100",
+  "version": "20261222-0200",
   "files": {
     "LICENSE": "eb110e8e29566fd4de1da50097ff397b38df7ec36183e61249290a6b3164e6d1",
     "README.md": "7f282b9ff5bc52805a9e219e47a82ba6eda606b35ac5a11c6dc8572230caea58",
-    "VERSION": "b7d0bd649db4dd447a6b850a3769fb08b25d30725d7370362f3100548a645d1c",
+    "VERSION": "47dfe779a97f2170f530d726365277910ebb78cb9802dc5580f693c56e76a292",
     "console/align_models.py": "1811fdef327820698b2c9abfc54f77f3fbc7d4c16c56f211a0fa1df35cc0952a",
     "console/asr.py": "3977c735d0f8d5282b62f14b9d8e3377f5e6fe3e861a8c92ce357647f66d0df6",
     "console/cast.py": "0bc2fe273982892cd54ff95eb69fc39f64cf998a7b2a0f6598907f6f4da74096",
@@ -17,7 +17,7 @@
     "console/fission.py": "163fe86d052d746947ce9c24498ab97397bfdb5d07809c6eb5692dc505a1d35d",
     "console/fission_dashboard.py": "fd385210d55552def7c5184823956886c90ce25b6a0aa4b9fd7795c8aeb6dc57",
     "console/fix_plan.py": "c207ad275c11ded5b6efdcbb601d823babe09fa61361a5ccd6d4e9080a35dae3",
-    "console/gateway/__init__.py": "bc9da7f5cc112c8aaaac0429d92380799d1ef7bc208de59081303f4f9190296c",
+    "console/gateway/__init__.py": "dfb89b8112bb4ff182307c21dde4dbed90f83072f8d070b229d169ce97a89ba3",
     "console/gateway/adapters/__init__.py": "9471485744d046eed60b449131f205cd5d852de08abedfdd1121f288ea7e78ee",
     "console/gateway/adapters/common.py": "40c7bf24713240f121ca384eae6a3294ee1b0fb4b6b8cbc2adb55522b2329a29",
     "console/gateway/adapters/custom.py": "f0b05a6c72b785d0edbc3cb8c73e108d7197463ed9fbcdf3ab04cbdbbf63a731",
@@ -77,7 +77,7 @@
     "start.bat": "2e3620ab636b12fdca3daf31bea89e022e2f48c96a4d2f1a8803947dc162dff5",
     "start.command": "41d0e5923a3c010d26bc81faab7fc3bd6b7145872129ba1726be554f99154979",
     "updater.py": "39bb51fcd245452629c6ebd33793c006ea9687c392b5dc45ad28dc13303a4abc",
-    "web/app.js": "29d1197c693126e31977f6b794e9f19782a8e78be28d19c9b8fe0bf77d41645e",
+    "web/app.js": "2f69b4964f7cbd7269cc0d1f830042ca3abfbdbdfe01a83924b94a8ab9a0d6d6",
     "web/index.html": "127963ce5517cff22f034105c8e6d7e61ea281cf914a43d9e02c1bceb4d4c506",
     "web/style.css": "a9b7a688750e2ac6a61b57ccc535acef4b227711463ed9447247b684ef7667a7",
     "web/update.js": "a9af0824a3c18f8a38bd731f5cfad95aafa0c5c7b906c7df40c7b777762baeb3"
