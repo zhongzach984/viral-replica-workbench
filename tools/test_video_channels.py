@@ -308,6 +308,10 @@ class RelayTests(unittest.TestCase):
             self.assertTrue(all(c.args[0].full_url == "https://r.example/v1/images/generations/T1" and c.args[0].get_method() == "GET" for c in opened.call_args_list))
             with self.assertRaisesRegex(ImageError, "why"):
                 official._finish_relay_task({"task_id": "T1", "status": "failed", "error": {"message": "why"}}, "https://r.example/v1/images/edits", "k", {})
+        from console.gateway.adapters.official import _multipart
+        preview = {"model": "m", "prompt": "p", "images": [], "size": "1024x1024"}
+        self.assertIn(b'name="async"', _multipart(preview, relay=True)[0])
+        self.assertNotIn(b'name="async"', _multipart(preview)[0])
         direct = {"data": [{"b64_json": "x"}]}
         self.assertIs(official._finish_relay_task(direct, "u", "k", {}), direct)
 

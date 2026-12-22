@@ -1,11 +1,11 @@
 {
   "format": 1,
   "runtime": 1,
-  "version": "20261221-0500",
+  "version": "20261222-0100",
   "files": {
     "LICENSE": "eb110e8e29566fd4de1da50097ff397b38df7ec36183e61249290a6b3164e6d1",
     "README.md": "7f282b9ff5bc52805a9e219e47a82ba6eda606b35ac5a11c6dc8572230caea58",
-    "VERSION": "a12b9416e063349da3d75e987fad0ad3291649824ed20dfcfb7ba23aeb5f1b76",
+    "VERSION": "b7d0bd649db4dd447a6b850a3769fb08b25d30725d7370362f3100548a645d1c",
     "console/align_models.py": "1811fdef327820698b2c9abfc54f77f3fbc7d4c16c56f211a0fa1df35cc0952a",
     "console/asr.py": "3977c735d0f8d5282b62f14b9d8e3377f5e6fe3e861a8c92ce357647f66d0df6",
     "console/cast.py": "0bc2fe273982892cd54ff95eb69fc39f64cf998a7b2a0f6598907f6f4da74096",
@@ -23,7 +23,7 @@
     "console/gateway/adapters/custom.py": "f0b05a6c72b785d0edbc3cb8c73e108d7197463ed9fbcdf3ab04cbdbbf63a731",
     "console/gateway/adapters/deepseek.py": "879a00c941de8377678ec65afa9a2274214415bd6f72d51134349f773a293869",
     "console/gateway/adapters/doubao.py": "5da0c5138e1f3cecc2de8e66821f8e63990899e4b6d410364f053311426e4f03",
-    "console/gateway/adapters/official.py": "1cba92e71a64e6167f32b92c6ef4e32b26371029f58349101ada3e87f07c46c9",
+    "console/gateway/adapters/official.py": "4a7b7db33b44bec897af9e765c26f55cc6dee5cc84d4c98ef8b06fb5c0410605",
     "console/gateway/adapters/third_party.py": "b3a7bd946a8477496832090d33144e7a936357f6aeb977cd2d5b11f970615207",
     "console/gateway/errors.py": "f8c300e47e2b7b3db7a020c427411dbd0a13bf3d7c81fbc441b463b097bc642b",
     "console/gateway/reasoning.py": "faa904a94d65b05095934011fb49954c86f6f6f59740e8600cb714bfef926116",

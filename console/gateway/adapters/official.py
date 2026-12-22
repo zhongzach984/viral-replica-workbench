@@ -87,7 +87,7 @@ def image_size(ratio: str) -> str:
     return min(choices, key=lambda item: abs(item[1] - value))[0]
 
 
-def _multipart(preview: dict) -> tuple[bytes, str]:
+def _multipart(preview: dict, *, relay: bool = False) -> tuple[bytes, str]:
     boundary = 'image-' + uuid.uuid4().hex
     chunks = []
 
@@ -109,6 +109,9 @@ def _multipart(preview: dict) -> tuple[bytes, str]:
     field('size', preview['size'])
     field('quality', preview.get('quality') or 'auto')
     field('n', '1')
+    if relay:
+        # Relays cut long synchronous requests (HTTP 502/504); ask for a task id and poll instead.
+        field('async', 'true')
     chunks.append(f'--{boundary}--\r\n'.encode())
     return b''.join(chunks), 'multipart/form-data; boundary=' + boundary
 
@@ -151,7 +154,8 @@ def image_generate(preview: dict, output: Path, *, before_send: Callable[[], Non
         raise ImageError('官方 key 无效或没有权限，请在设置里检查 OPENAI_API_KEY；改用三方渠道重试', kind='auth', channel='official', model=preview.get('model', ''), retryable_elsewhere=True)
     url = (values.get('OPENAI_BASE_URL') or 'https://api.openai.com/v1').rstrip('/') + '/images/edits'
     from ... import openai_image
-    body, content_type = openai_image._multipart(preview)
+    relay = 'api.openai.com' not in url
+    body, content_type = _multipart(preview, relay=relay)
     request = urllib.request.Request(url, data=body, method='POST', headers={
         'Content-Type': content_type, 'Authorization': 'Bearer ' + key, 'User-Agent': llm.USER_AGENT})
     payload = None
